@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// The columns Shelfcast understands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Field {
     Ean,
@@ -77,6 +77,16 @@ fn aliases(field: Field) -> &'static [&'static str] {
     ALIASES.iter().find(|(f, _)| *f == field).map_or(&[], |(_, names)| names)
 }
 
+/// In the order of the aliases, not of the columns: `ean` wins over `barcode`. A column that holds
+/// an object is not the field, only a namesake: read as one it would be empty, and clear the field.
+fn find_alias(row: &Value, field: Field) -> Option<(&String, &Value)> {
+    let row = row.as_object()?;
+    let is_plain = |value: &Value| !value.is_object() && !value.is_array();
+    aliases(field).iter().find_map(|alias| {
+        row.iter().find(|(name, value)| squash(name) == *alias && is_plain(value))
+    })
+}
+
 impl Mapping {
     pub fn with_attributes(mut self, columns: impl IntoIterator<Item = String>) -> Self {
         for column in columns {
@@ -104,15 +114,26 @@ impl Mapping {
     }
 
     fn get<'a>(&self, row: &'a Value, field: Field) -> Option<&'a Value> {
-        if let Some(path) = self.fields.get(&field) {
-            return path::lookup(row, path);
+        match self.fields.get(&field) {
+            Some(path) => path::lookup(row, path),
+            None => find_alias(row, field).map(|(_, value)| value),
         }
-        let row = row.as_object()?;
-        // In the order of the aliases, not of the columns: `ean` wins over `barcode`.
-        aliases(field)
+    }
+
+    /// Where the mapping looks, and what for: (path, field or label of an attribute).
+    pub fn uses(&self, row: &Value) -> Vec<(String, String)> {
+        let fields = ALIASES.iter().filter_map(|(field, _)| {
+            let path = match self.fields.get(field) {
+                Some(path) => path.clone(),
+                None => find_alias(row, *field)?.0.clone(),
+            };
+            Some((path, scalar(&serde_json::to_value(field).ok()?)))
+        });
+        let attributes = self
+            .attributes
             .iter()
-            .find_map(|alias| row.iter().find(|(name, _)| squash(name) == *alias))
-            .map(|(_, value)| value)
+            .map(|(label, path)| (scalar(path), format!("attribute \"{label}\"")));
+        fields.chain(attributes).collect()
     }
 
     fn text(&self, row: &Value, field: Field) -> Option<String> {
@@ -196,7 +217,7 @@ impl Mapping {
     }
 }
 
-fn scalar(value: &Value) -> String {
+pub fn scalar(value: &Value) -> String {
     match value {
         Value::Null | Value::Array(_) | Value::Object(_) => String::new(),
         Value::String(s) => s.trim().to_owned(),
@@ -255,5 +276,13 @@ mod tests {
         let row = json!({ "ean": EAN, "price": 81.8852, "vat_rate": 22 });
         assert_eq!(mapping.map(&row).unwrap().list_cents, Some(9_990));
         assert!(mapping.map(&json!({ "ean": EAN, "price": 10 })).is_err());
+    }
+
+    #[test]
+    fn an_object_with_a_familiar_name_does_not_clear_the_field() {
+        let row = json!({ "ean": "4006381333931", "price": 10, "category": { "id": 7 } });
+        assert_eq!(Mapping::default().map(&row).unwrap().category, None);
+        let row = json!({ "ean": "4006381333931", "price": 10, "category": null });
+        assert_eq!(Mapping::default().map(&row).unwrap().category.as_deref(), Some(""));
     }
 }

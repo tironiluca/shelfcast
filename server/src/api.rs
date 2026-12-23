@@ -711,7 +711,7 @@ struct PushInput {
     items: Vec<Value>,
 }
 
-/// For an ERP, or a middleware such as SAP Integration Suite, that sends its changes.
+/// For an ERP, or a program in between, that sends its changes.
 async fn push(State(app): State<Shared>, Json(input): Json<PushInput>) -> Result<Json<Report>> {
     let mapping = app.erp.as_ref().map(|erp| erp.mapping.clone()).unwrap_or_default();
     let started = Utc::now();

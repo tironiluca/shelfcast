@@ -3,6 +3,7 @@
 
 mod csv_file;
 mod http;
+pub mod inspect;
 mod sql_server;
 
 pub use csv_file::parse_csv;

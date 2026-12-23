@@ -1,0 +1,15 @@
+# The ERP, or a program in between, sends its prices to POST /api/ingest: nothing is read.
+#
+# Set SHELFCAST_INGEST_TOKEN and give it to the ERP. The mapping is only needed when the names are
+# not the usual ones or the prices are net. See docs/connector.md for the request.
+
+bind = "0.0.0.0:8080"
+
+[erp.mapping]
+prices_include_vat = false
+default_vat_rate = 22.0
+
+[erp.mapping.fields]
+ean = "Barcode"
+model = "Description"
+list_price = "NetPrice"

@@ -1,14 +1,14 @@
-//! ERPs with a REST or OData API: SAP, JD Edwards Orchestrator, Fatture in Cloud and the like.
+//! Any service that answers with JSON over HTTP: REST, OData and the like.
 
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use anyhow::{Context, bail};
-use reqwest::{Client, Method, RequestBuilder, Url};
+use reqwest::{Client, Method, RequestBuilder, Response, Url};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 use super::secret;
-use crate::path;
+use crate::{mapping::scalar, path};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,10 +57,22 @@ pub enum Auth {
         user: String,
         secret_env: String,
     },
-    /// SAP Business One Service Layer: a login that answers with a session cookie.
-    SapB1 {
-        company: String,
-        user: String,
+    /// A request that signs in, before the others. Its answer sets a cookie or has a token; this
+    /// is also how OAuth 2 client credentials work.
+    Login {
+        /// Relative to the address of the products, or complete.
+        url: String,
+        /// `{secret}` in a value stands for the secret.
+        body: Map<String, Value>,
+        /// Send the body as a form and not as JSON.
+        #[serde(default)]
+        form: bool,
+        /// Where the token is in the answer. Without it, the cookies are enough.
+        #[serde(default)]
+        token: Option<String>,
+        /// The header for the token, when it is not `Authorization: Bearer`.
+        #[serde(default)]
+        token_header: Option<String>,
         secret_env: String,
     },
 }
@@ -77,12 +89,23 @@ pub enum Paging {
         param: String,
         size_param: String,
         size: usize,
+        #[serde(default = "one")]
+        first: usize,
         #[serde(default)]
         last_page: Option<String>,
     },
     /// `?$skip=0&$top=100`, until a page that is not full.
     Offset { param: String, size_param: String, size: usize },
+    /// The answer has a mark to send back for the next page, until there is none.
+    Cursor { param: String, path: String },
 }
+
+fn one() -> usize {
+    1
+}
+
+/// Added to every request after a login that gave a token.
+type Token = Option<(String, String)>;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_PAGES: usize = 10_000;
@@ -102,19 +125,23 @@ impl HttpSource {
             client = client.add_root_certificate(reqwest::Certificate::from_pem(&pem)?);
         }
         let client = client.build()?;
-        self.log_in(&client).await?;
+        let token = self.log_in(&client).await?;
 
         let mut rows = Vec::new();
         let mut next = Some(self.url.clone());
+        let mut mark: Option<String> = None;
         for page in 0..MAX_PAGES {
             let Some(url) = next.take() else { return Ok(rows) };
-            let mut request = self.request(&client, url.clone())?;
+            let mut request = self.request(&client, url.clone(), &token)?;
             match &self.paging {
-                Paging::Page { param, size_param, size, .. } => {
-                    request = request.query(&[(param, page + 1), (size_param, *size)]);
+                Paging::Page { param, size_param, size, first, .. } => {
+                    request = request.query(&[(param, page + first), (size_param, *size)]);
                 }
                 Paging::Offset { param, size_param, size } => {
                     request = request.query(&[(param, page * size), (size_param, *size)]);
+                }
+                Paging::Cursor { param, .. } => {
+                    request = request.query(&mark.as_ref().map(|mark| [(param, mark)]));
                 }
                 Paging::None | Paging::NextLink { .. } => {}
             }
@@ -128,18 +155,26 @@ impl HttpSource {
             next = match &self.paging {
                 Paging::None => None,
                 Paging::NextLink { path } => self.next_link(&url, path::lookup(&answer, path))?,
-                Paging::Page { size, last_page, .. } => {
+                Paging::Page { size, first, last_page, .. } => {
                     let last = last_page
                         .as_ref()
                         .and_then(|p| path::lookup(&answer, p))
                         .and_then(Value::as_u64);
                     let more = match last {
-                        Some(last) => ((page + 1) as u64) < last,
+                        Some(last) => ((page + first) as u64) < last,
                         None => count >= *size,
                     };
                     more.then_some(url)
                 }
                 Paging::Offset { size, .. } => (count >= *size).then_some(url),
+                Paging::Cursor { path, .. } => {
+                    let new = path::lookup(&answer, path).map(scalar).filter(|m| !m.is_empty());
+                    if new.is_some() && new == mark {
+                        bail!("the mark for the next page is always the same");
+                    }
+                    mark = new;
+                    mark.is_some().then_some(url)
+                }
             };
         }
         bail!("more than {MAX_PAGES} pages: the paging configuration is probably wrong")
@@ -156,7 +191,7 @@ impl HttpSource {
         Ok(Some(next))
     }
 
-    fn request(&self, client: &Client, url: Url) -> anyhow::Result<RequestBuilder> {
+    fn request(&self, client: &Client, url: Url, token: &Token) -> anyhow::Result<RequestBuilder> {
         let method = match self.method {
             Verb::Get => Method::GET,
             Verb::Post => Method::POST,
@@ -169,26 +204,51 @@ impl HttpSource {
             request = request.json(body);
         }
         Ok(match &self.auth {
-            Auth::None | Auth::SapB1 { .. } => request,
+            Auth::None => request,
+            Auth::Login { .. } => match token {
+                Some((name, value)) => request.header(name, value),
+                None => request,
+            },
             Auth::Bearer { secret_env } => request.bearer_auth(secret(secret_env)?),
             Auth::Header { name, secret_env } => request.header(name, secret(secret_env)?),
             Auth::Basic { user, secret_env } => request.basic_auth(user, Some(secret(secret_env)?)),
         })
     }
 
-    async fn log_in(&self, client: &Client) -> anyhow::Result<()> {
-        if let Auth::SapB1 { company, user, secret_env } = &self.auth {
-            let login = self.url.join("Login")?; // .../b1s/v1/Items → .../b1s/v1/Login
-            let body = json!({
-                "CompanyDB": company, "UserName": user, "Password": secret(secret_env)?,
-            });
-            send(client.post(login).json(&body)).await.context("the login failed")?;
+    async fn log_in(&self, client: &Client) -> anyhow::Result<Token> {
+        let Auth::Login { url, body, form, token, token_header, secret_env } = &self.auth else {
+            return Ok(None);
+        };
+        let secret = secret(secret_env)?;
+        let mut body = body.clone();
+        for value in body.values_mut() {
+            if let Value::String(text) = value {
+                *text = text.replace("{secret}", &secret);
+            }
         }
-        Ok(())
+        let request = client.post(self.url.join(url)?).header("Accept", "application/json");
+        let request = if *form { request.form(&body) } else { request.json(&body) };
+        let Some(token) = token else {
+            answer(request).await.context("the login failed")?;
+            return Ok(None);
+        };
+        let answer = send(request).await.context("the login failed")?;
+        let token = path::lookup(&answer, token)
+            .map(scalar)
+            .filter(|token| !token.is_empty())
+            .with_context(|| format!("the login has no token at '{token}'"))?;
+        Ok(Some(match token_header {
+            Some(name) => (name.clone(), token),
+            None => ("Authorization".into(), format!("Bearer {token}")),
+        }))
     }
 }
 
 async fn send(request: RequestBuilder) -> anyhow::Result<Value> {
+    answer(request).await?.json().await.context("the answer is not JSON")
+}
+
+async fn answer(request: RequestBuilder) -> anyhow::Result<Response> {
     let response = request.send().await.context("the ERP did not answer")?;
     let status = response.status();
     if !status.is_success() {
@@ -197,5 +257,5 @@ async fn send(request: RequestBuilder) -> anyhow::Result<Value> {
         tracing::warn!(%status, body = body.chars().take(500).collect::<String>(), "ERP error");
         bail!("the ERP answered {status}");
     }
-    response.json().await.context("the answer is not JSON")
+    Ok(response)
 }

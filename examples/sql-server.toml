@@ -1,16 +1,15 @@
-# Zucchetti on premises (Ad Hoc and others), or any ERP on SQL Server.
+# Any ERP with its database on SQL Server.
 #
-# The names of the tables depend on the product, its version and often on the company, so the query
-# reads a view that you, or the Zucchetti partner, write once. Giving Shelfcast its own user, with
-# SELECT on that view and nothing else, keeps it away from the rest of the database:
+# The tables of an ERP depend on its version and often on the company, so the query reads a view
+# that you, or whoever maintains the ERP, write once. Giving Shelfcast its own user, with SELECT on
+# that view and nothing else, keeps it away from the rest of the database:
 #
 #   CREATE VIEW dbo.shelfcast_prices AS SELECT ... ;
 #   CREATE LOGIN shelfcast WITH PASSWORD = '...';
 #   CREATE USER shelfcast FOR LOGIN shelfcast;
 #   GRANT SELECT ON dbo.shelfcast_prices TO shelfcast;
 #
-# With Zucchetti in the cloud, use its CSV export (csv-export.toml) or its web services (kind
-# "http").
+# `shelfcast --config shelfcast.toml check` shows the columns and where each one goes.
 
 bind = "0.0.0.0:8080"
 
@@ -21,9 +20,9 @@ mode = "full"
 [erp.source]
 kind = "sql-server"
 host = "erp-server"
-database = "AHR"
+database = "ERP"
 user = "shelfcast"
-secret_env = "ERP_PASSWORD"
+secret_env = "ERP_SECRET"
 # SQL Server signs its own certificate unless it is given one. The connection is encrypted all the
 # same, but nobody checks that it is the right server: use ca_file when you can.
 trust_server_certificate = true

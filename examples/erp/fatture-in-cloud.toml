@@ -5,6 +5,8 @@
 #
 # The API has no field for the barcode: here it is read from the product code. It has no
 # promotional price either, so sales are entered in Shelfcast, and a sync does not touch them.
+#
+# Written from the documentation and not yet tried on a real installation.
 
 bind = "0.0.0.0:8080"
 

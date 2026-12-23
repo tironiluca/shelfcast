@@ -8,7 +8,7 @@ use shelfcast::{
     app::App,
     config::Config,
     db, demo,
-    erp::parse_csv,
+    erp::{inspect::inspect, parse_csv},
     ingest::{self, Mode, Options, Report},
     mapping::Mapping,
 };
@@ -31,6 +31,9 @@ enum Command {
     Serve,
     /// Fill an empty database with an invented shop.
     Demo,
+    /// Read the ERP and show its columns, where each one goes and what a sync would do. Saves
+    /// nothing.
+    Check,
     /// Read the ERP once and stop.
     Sync {
         /// Accept a full import that removes more than half of a store's products.
@@ -77,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => serve(config, pool).await,
         Command::Demo => demo::fill(&pool).await,
+        Command::Check => check(&config, &pool).await,
         Command::Sync { force } => {
             let app = App::new(pool, config.erp, String::new(), None);
             let outcome = app.sync_erp(force).await.context("no ERP is configured")?;
@@ -99,6 +103,43 @@ async fn main() -> anyhow::Result<()> {
             print(&outcome?)
         }
     }
+}
+
+async fn check(config: &Config, pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    let erp = config.erp.as_ref().context("the configuration has no [erp]")?;
+    let source = erp.source.as_ref().context("the configuration has no [erp.source]")?;
+    let rows = source.fetch().await?;
+    println!("{} rows\n", rows.len());
+
+    let (columns, missing) = inspect(&rows, &erp.mapping);
+    let width = columns.iter().map(|c| c.path.chars().count()).max().unwrap_or(0).max(6);
+    println!("{:width$}  {:32}  Goes to", "Column", "Example");
+    for column in &columns {
+        let mut sample: String = column.sample.chars().take(32).collect();
+        sample = sample.replace(['\n', '\r', '\t'], " ");
+        println!("{:width$}  {sample:32}  {}", column.path, column.used_for.join(", "));
+    }
+    for field in ["ean", "list_price"] {
+        let read = columns.iter().flat_map(|column| &column.used_for);
+        let known = read.chain(missing.iter().map(|(_, field)| field)).any(|name| name == field);
+        if !known && !rows.is_empty() {
+            println!("\nMISSING: say which column is {field}, under [erp.mapping.fields]");
+        }
+    }
+    for (path, field) in &missing {
+        println!("\nNOT FOUND: {field} is read from '{path}', which is in none of the rows");
+    }
+
+    let options = Options { dry_run: true, ..Options::new(erp.mode) };
+    let report = ingest::apply_rows(pool, &erp.mapping, &rows, options).await?;
+    println!(
+        "\nA sync now: {} new products, {} updated, {} prices set, {} removed; rows rejected: {}",
+        report.created, report.updated, report.price_changes, report.removed, report.rejected_count
+    );
+    for rejected in report.rejected.iter().take(10) {
+        println!("  row {}: {}", rejected.row, rejected.reason);
+    }
+    Ok(())
 }
 
 fn print(report: &Report) -> anyhow::Result<()> {

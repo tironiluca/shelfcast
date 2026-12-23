@@ -1,0 +1,43 @@
+# Any service that answers with JSON: REST, OData, an orchestration, a workflow with a web address.
+#
+# 1. Set the address, how to sign in, and where the list is.
+# 2. Run `shelfcast --config shelfcast.toml check`: it shows every column, with an example.
+# 3. Fill in [erp.mapping.fields] with them, and check again until nothing is missing.
+#
+# All the options are in docs/connector.md.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 900
+mode = "full"  # The answer is the whole catalogue. "delta" if it has only the changes.
+
+[erp.source]
+kind = "http"
+url = "https://erp.example.com/api/products"
+
+# The secret is in the environment variable ERP_SECRET, never here. Use one of these lines:
+auth = { kind = "bearer", secret_env = "ERP_SECRET" }
+# auth = { kind = "basic", user = "shelfcast", secret_env = "ERP_SECRET" }
+# auth = { kind = "header", name = "X-Api-Key", secret_env = "ERP_SECRET" }
+# auth = { kind = "login", url = "/api/login", body = { user = "shelfcast", password = "{secret}" }, token = "token", secret_env = "ERP_SECRET" }
+
+# Where the list of products is in the answer. Leave it out if the answer is the list.
+items = "data"
+
+# How to ask for the next page. Leave it out if there is only one. Use one of these lines:
+paging = { kind = "page", param = "page", size_param = "per_page", size = 100 }
+# paging = { kind = "offset", param = "$skip", size_param = "$top", size = 1000 }
+# paging = { kind = "next-link", path = "@odata.nextLink" }
+# paging = { kind = "cursor", param = "cursor", path = "next_cursor" }
+
+[erp.mapping]
+prices_include_vat = false
+default_vat_rate = 22.0
+
+[erp.mapping.fields]
+ean = "barcode"
+model = "name"
+category = "group.name"
+list_price = "prices[list=PUBLIC].amount"
+sale_price = "prices[list=PROMO].amount"

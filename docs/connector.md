@@ -1,33 +1,92 @@
-# Connecting an ERP
+# The connector
 
-Shelfcast needs a barcode, a name and a price. It gets them in one of three ways, or the ERP sends
-them.
+There is one connector and it knows no ERP. It needs a barcode, a name and a price, and it takes them
+in whichever way your ERP can give them:
 
-| ERP | Start from | How | Tested with |
-| --- | --- | --- | --- |
-| SAP Business One | [sap-business-one.toml](../examples/sap-business-one.toml) | Service Layer | A simulated server |
-| SAP S/4HANA, ECC | [sap-s4hana.toml](../examples/sap-s4hana.toml) | OData view | A simulated server |
-| JD Edwards EnterpriseOne | [jd-edwards.toml](../examples/jd-edwards.toml) | Orchestration | A simulated server |
-| Zucchetti on premises | [zucchetti-sql-server.toml](../examples/zucchetti-sql-server.toml) | SQL view | SQL Server 2022, with an invented table |
-| Fatture in Cloud | [fatture-in-cloud.toml](../examples/fatture-in-cloud.toml) | API v2 | A simulated server |
-| Any other | [csv-export.toml](../examples/csv-export.toml) | Exported file | Sample files |
+| The ERP has | Use | Start from |
+| --- | --- | --- |
+| A web API that answers with JSON: REST, OData, an orchestration | `http` | [http.toml](../examples/http.toml) |
+| A SQL Server database you can read | `sql-server` | [sql-server.toml](../examples/sql-server.toml) |
+| An export to a file, on a schedule | `csv-file` | [csv-file.toml](../examples/csv-file.toml) |
+| A way to call a web address when something changes | Push | [push.toml](../examples/push.toml) |
 
-**None has run against a real installation yet.** Expect to adjust names and addresses, and make the
-first attempt on a copy of the data:
+For an ERP on another database, such as Oracle, Db2 or PostgreSQL, or one that only speaks SOAP, use
+an export or a small job that pushes.
+
+## Connecting an ERP for the first time
+
+**1. Say where the data is**, in `shelfcast.toml`, with no mapping yet. For example:
 
 ```toml
-data_dir = "trial"
+[erp]
+mode = "full"
+
+[erp.source]
+kind = "http"
+url = "https://erp.example.com/v9/articles"
+auth = { kind = "bearer", secret_env = "ERP_SECRET" }
+items = "result.articles"
 ```
 
-```sh
-shelfcast --config shelfcast.toml sync
+Secrets are never written in the file. `secret_env = "ERP_SECRET"` means "read the environment
+variable ERP_SECRET".
+
+**2. Look at what arrives.** This saves nothing:
+
+```
+$ shelfcast --config shelfcast.toml check
+2 rows
+
+Column                Example                           Goes to
+gtin.unit             4006381333931
+txt.it                Forno Alba 60
+cost                  180.5
+prices[list=PUB].val  399,00
+prices[list=PRO].val  349,00
+
+MISSING: say which column is ean, under [erp.mapping.fields]
+
+MISSING: say which column is list_price, under [erp.mapping.fields]
+
+A sync now: 0 new products, 0 updated, 0 prices set, 0 removed; rows rejected: 2
+  row 1: there is no barcode
+  row 2: there is no barcode
 ```
 
-This reads the ERP once and prints how many products arrived, and which rows were rejected and why.
-Delete the folder and repeat until it is right.
+**3. Say what each column is**, copying the names as they are shown, and check again until nothing is
+missing and the rows that are rejected are the right ones, such as services without a barcode:
 
-Passwords are never written in the file. `secret_env = "SAP_PASSWORD"` means "read the environment
-variable SAP_PASSWORD".
+```toml
+[erp.mapping.fields]
+ean = "gtin.unit"
+model = "txt.it"
+list_price = "prices[list=PUB].val"
+sale_price = "prices[list=PRO].val"
+```
+
+```
+$ shelfcast --config shelfcast.toml check
+2 rows
+
+Column                Example                           Goes to
+gtin.unit             4006381333931                     ean
+txt.it                Forno Alba 60                     model
+cost                  180.5
+prices[list=PUB].val  399,00                            list_price
+prices[list=PRO].val  349,00                            sale_price
+
+A sync now: 1 new products, 0 updated, 1 prices set, 0 removed; rows rejected: 1
+  row 2: there is no barcode
+```
+
+**4. Start the service.** From here on it reads by itself.
+
+### Starting points for some ERPs
+
+[examples/erp](../examples/erp) has files for SAP Business One, SAP S/4HANA, JD Edwards EnterpriseOne
+and Fatture in Cloud. They are only configuration, written from the documentation of each and tested
+against simulated servers. **None has been tried on a real installation**: use `check` as above, and
+expect to change names and addresses.
 
 ## Timing and what a sync removes
 
@@ -103,22 +162,43 @@ its tag shows a plain price. **Start the sync at least 30 days before the first 
 announce.** With a shorter history the comparison uses the days there are; whether that is enough is
 for you to check.
 
-## `http`: SAP, JD Edwards, Fatture in Cloud, any REST or OData service
+## `http`: any service that answers with JSON
 
 | | |
 | --- | --- |
 | `url` | With its query. |
 | `method`, `body` | `GET` if missing. With `POST`, `body` is sent as JSON. |
 | `headers` | `{ Name = "value" }` |
-| `auth` | `{ kind = "bearer", secret_env }`, `{ kind = "basic", user, secret_env }`, `{ kind = "header", name, secret_env }`, `{ kind = "sap-b1", company, user, secret_env }` |
+| `auth` | `{ kind = "bearer", secret_env }`, `{ kind = "basic", user, secret_env }`, `{ kind = "header", name, secret_env }`, or `login`: see below. |
 | `items` | Where the list is in the answer. Empty if the answer is the list. |
-| `paging` | `{ kind = "next-link", path }`, `{ kind = "page", param, size_param, size, last_page }`, `{ kind = "offset", param, size_param, size }` |
+| `paging` | `{ kind = "next-link", path }`, `{ kind = "page", param, size_param, size }`, `{ kind = "offset", param, size_param, size }`, `{ kind = "cursor", param, path }` |
 | `ca_file` | The certificate authority of an internal server, in PEM. |
+
+`page` starts from 1; add `first = 0` if the first page is 0. It stops at a page that is not full, or at
+the number found in the answer at `last_page`, if you give one.
+
+`login` sends a request before the others, for a service that wants a session or a token. `{secret}`
+stands for the secret:
+
+```toml
+# A session: the cookies are kept.
+auth = { kind = "login", url = "Login", body = { user = "x", password = "{secret}" }, secret_env = "ERP_SECRET" }
+
+# OAuth 2 with client credentials: a form, and a token in the answer.
+[erp.source.auth]
+kind = "login"
+url = "https://login.example.com/oauth2/token"
+form = true
+body = { grant_type = "client_credentials", client_id = "x", client_secret = "{secret}" }
+token = "access_token"
+# token_header = "X-Session"   # if it does not go in Authorization: Bearer
+secret_env = "ERP_SECRET"
+```
 
 Redirects are not followed, and a next page on another server is refused, so that the password does
 not leave with them.
 
-## `sql-server`: Zucchetti and others
+## `sql-server`: an ERP on SQL Server
 
 | | |
 | --- | --- |
@@ -137,7 +217,7 @@ left alone until it settles, so an export is not read half written. UTF-8 and Wi
 
 ## When the ERP sends
 
-For SAP Integration Suite, a job of the ERP, or a script. Set `SHELFCAST_INGEST_TOKEN` and leave
+For a job of the ERP, an integration platform, or a script. Set `SHELFCAST_INGEST_TOKEN` and leave
 `[erp.source]` out. `[erp.mapping]` still applies, so the ERP can use its own names and net prices.
 
 ```sh

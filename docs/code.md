@@ -7,7 +7,7 @@ For someone who knows C#, SQL and Angular, and is new to Rust.
 | Step | Where | In .NET it would be |
 | --- | --- | --- |
 | 1. A timer, or the button, starts a sync | `App::sync_forever`, `App::sync_erp` in [app.rs](../server/src/app.rs) | `BackgroundService` |
-| 2. The connector fetches all the rows as JSON | [erp/http.rs](../server/src/erp/http.rs), [erp/sql_server.rs](../server/src/erp/sql_server.rs), [erp/csv_file.rs](../server/src/erp/csv_file.rs) | `HttpClient`, `SqlClient` |
+| 2. The connector fetches all the rows as JSON, whatever the ERP | [erp/http.rs](../server/src/erp/http.rs), [erp/sql_server.rs](../server/src/erp/sql_server.rs), [erp/csv_file.rs](../server/src/erp/csv_file.rs) | `HttpClient`, `SqlClient` |
 | 3. A row becomes a product with a price | [mapping.rs](../server/src/mapping.rs), with [money.rs](../server/src/money.rs) and [ean.rs](../server/src/ean.rs) | A mapper |
 | 4. All of it is saved, or nothing | `apply` in [ingest.rs](../server/src/ingest.rs) | A transaction in a service |
 | 5. The open screens are told to look again | `App::notify` | An event |

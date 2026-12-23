@@ -1,11 +1,14 @@
-//! Runs the example configurations against servers that answer like each ERP does.
+//! Runs the connectors, with the example configurations, against servers that answer as ERPs do.
 
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
-    Json, Router,
+    Form, Json, Router,
     extract::{Query, State},
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
@@ -13,7 +16,12 @@ use axum::{
 };
 use common::{EAN, OTHER, database};
 use serde_json::{Value, json};
-use shelfcast::{config::Config, ingest, ingest::Options};
+use shelfcast::{
+    config::Config,
+    erp::{Source, inspect::inspect},
+    ingest,
+    ingest::Options,
+};
 
 /// Cargo sets this variable to "shelfcast" for every test: a secret without touching the
 /// environment, which other tests are reading.
@@ -51,19 +59,147 @@ fn is_basic(headers: &HeaderMap, user: &str) -> bool {
     headers.get(header::AUTHORIZATION) == request.headers().get(header::AUTHORIZATION)
 }
 
-type Params = Query<std::collections::HashMap<String, String>>;
+type Params = Query<HashMap<String, String>>;
 
 #[test]
 fn every_example_is_valid() {
-    let folder = format!("{}/../examples", env!("CARGO_MANIFEST_DIR"));
     let mut count = 0;
-    for file in std::fs::read_dir(folder).unwrap() {
-        let path = file.unwrap().path();
-        let config = Config::load(Some(path.clone())).unwrap_or_else(|e| panic!("{e:#}"));
-        assert!(config.erp.is_some(), "{}", path.display());
-        count += 1;
+    for folder in ["examples", "examples/erp"] {
+        let folder = format!("{}/../{folder}", env!("CARGO_MANIFEST_DIR"));
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            if path.is_dir() {
+                continue;
+            }
+            let config = Config::load(Some(path.clone())).unwrap_or_else(|e| panic!("{e:#}"));
+            assert!(config.erp.is_some(), "{}", path.display());
+            count += 1;
+        }
     }
-    assert_eq!(count, 6);
+    assert_eq!(count, 8);
+}
+
+/// A source at `/products` of a server on this computer, with the rest of its settings in TOML.
+async fn source(erp: Router, settings: &str) -> Source {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, erp).await });
+    let settings = settings.replace("SECRET_ENV", SECRET_ENV);
+    toml::from_str(&format!("kind = 'http'\nurl = 'http://{address}/products'\n{settings}"))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_http_example() {
+    async fn products(headers: HeaderMap, Query(params): Params) -> Json<Value> {
+        assert_eq!(headers[header::AUTHORIZATION], format!("Bearer {SECRET}"));
+        assert_eq!((params["page"].as_str(), params["per_page"].as_str()), ("1", "100"));
+        Json(json!({ "data": [{ "barcode": EAN, "name": "Forno", "group": { "name": "Cucina" },
+            "prices": [{ "list": "PROMO", "amount": 73.7705 }, { "list": "PUBLIC", "amount": 81.8852 }],
+            "cost": 40 }] }))
+    }
+    let erp = Router::new().route("/api/products", get(products));
+    let config = example_against("http", erp).await.erp.unwrap();
+    let rows = config.source.unwrap().fetch().await.unwrap();
+    let item = config.mapping.map(&rows[0]).unwrap();
+    assert_eq!((item.list_cents, item.sale_cents), (Some(9_990), Some(Some(9_000))));
+    assert_eq!(item.category.as_deref(), Some("Cucina"));
+    let (columns, missing) = inspect(&rows, &config.mapping);
+    assert!(missing.is_empty(), "{missing:?}");
+    let cost = columns.iter().find(|column| column.path == "cost").unwrap();
+    assert!(cost.used_for.is_empty());
+}
+
+#[tokio::test]
+async fn signs_in_with_oauth_client_credentials() {
+    async fn token(Form(form): Form<HashMap<String, String>>) -> Json<Value> {
+        assert_eq!(form["grant_type"], "client_credentials");
+        assert_eq!(form["client_secret"], SECRET);
+        Json(json!({ "access_token": "abc", "expires_in": 3600 }))
+    }
+    async fn products(headers: HeaderMap) -> Json<Value> {
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer abc");
+        Json(json!([{ "ean": EAN }]))
+    }
+    let erp = Router::new().route("/token", post(token)).route("/products", get(products));
+    let source = source(
+        erp,
+        "[auth]
+         kind = 'login'
+         url = '/token'
+         form = true
+         body = { grant_type = 'client_credentials', client_id = 'x', client_secret = '{secret}' }
+         token = 'access_token'
+         secret_env = 'SECRET_ENV'",
+    );
+    assert_eq!(source.await.fetch().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn signs_in_with_a_token_in_a_header_of_its_own() {
+    async fn login(Json(body): Json<Value>) -> Json<Value> {
+        assert_eq!(body, json!({ "user": "x", "password": SECRET, "days": 1 }));
+        Json(json!({ "session": { "id": "abc" } }))
+    }
+    async fn products(headers: HeaderMap) -> Json<Value> {
+        assert_eq!(headers["x-session"], "abc");
+        assert!(!headers.contains_key(header::AUTHORIZATION));
+        Json(json!([{ "ean": EAN }]))
+    }
+    let erp = Router::new().route("/login", post(login)).route("/products", get(products));
+    let settings = |token: &str| {
+        format!(
+            "auth = {{ kind = 'login', url = 'login', secret_env = 'SECRET_ENV', token = '{token}',
+             token_header = 'X-Session', body = {{ user = 'x', password = '{{secret}}', days = 1 }} }}"
+        )
+        .replace("\n", " ")
+    };
+    let good = source(erp.clone(), &settings("session.id")).await;
+    assert_eq!(good.fetch().await.unwrap().len(), 1);
+    let error = source(erp, &settings("token")).await.fetch().await.unwrap_err();
+    assert!(error.to_string().contains("no token at 'token'"), "{error}");
+}
+
+#[tokio::test]
+async fn pages_with_a_cursor_and_pages_from_zero() {
+    async fn cursor(Query(params): Params) -> Json<Value> {
+        Json(match params.get("after").map(String::as_str) {
+            None => json!({ "rows": [1, 2], "next": 7 }),
+            Some("7") => json!({ "rows": [3], "next": null }),
+            Some(other) => panic!("unknown cursor {other}"),
+        })
+    }
+    async fn pages(Query(params): Params) -> Json<Value> {
+        assert_eq!(params["size"], "2");
+        Json(match params["page"].as_str() {
+            "0" => json!([1, 2]),
+            "1" => json!([3]),
+            page => panic!("page {page} does not exist"),
+        })
+    }
+    let by_cursor = source(
+        Router::new().route("/products", get(cursor)),
+        "items = 'rows'
+         paging = { kind = 'cursor', param = 'after', path = 'next' }",
+    );
+    assert_eq!(by_cursor.await.fetch().await.unwrap(), [1, 2, 3]);
+    let by_page = source(
+        Router::new().route("/products", get(pages)),
+        "paging = { kind = 'page', param = 'page', size_param = 'size', size = 2, first = 0 }",
+    );
+    assert_eq!(by_page.await.fetch().await.unwrap(), [1, 2, 3]);
+}
+
+#[tokio::test]
+async fn a_cursor_that_never_changes_is_an_error() {
+    let same = || async { Json(json!({ "rows": [1], "next": "x" })) };
+    let source = source(
+        Router::new().route("/products", get(same)),
+        "items = 'rows'
+         paging = { kind = 'cursor', param = 'after', path = 'next' }",
+    );
+    let error = source.await.fetch().await.unwrap_err();
+    assert!(error.to_string().contains("always the same"), "{error}");
 }
 
 #[tokio::test]
@@ -88,7 +224,7 @@ async fn fatture_in_cloud_page_by_page() {
             .into_response()
     }
     let erp = Router::new().route("/c/COMPANY_ID/products", get(products));
-    let config = example_against("fatture-in-cloud", erp).await.erp.unwrap();
+    let config = example_against("erp/fatture-in-cloud", erp).await.erp.unwrap();
     let rows = config.source.unwrap().fetch().await.unwrap();
 
     let db = database().await;
@@ -127,7 +263,7 @@ async fn sap_business_one_with_session_and_next_link() {
             .into_response()
     }
     let erp = Router::new().route("/b1s/v1/Login", post(login)).route("/b1s/v1/Items", get(items));
-    let config = example_against("sap-business-one", erp).await.erp.unwrap();
+    let config = example_against("erp/sap-business-one", erp).await.erp.unwrap();
     let rows = config.source.unwrap().fetch().await.unwrap();
 
     let first = config.mapping.map(&rows[0]).unwrap();
@@ -158,7 +294,7 @@ async fn sap_s4hana_with_skip_and_top() {
     let erp = Router::new()
         .route("/sap/opu/odata/sap/ZSHELFCAST_SRV/ShelfPrices", get(prices))
         .with_state(calls.clone());
-    let config = example_against("sap-s4hana", erp).await.erp.unwrap();
+    let config = example_against("erp/sap-s4hana", erp).await.erp.unwrap();
     let rows = config.source.unwrap().fetch().await.unwrap();
 
     assert_eq!(rows.len(), 1003);
@@ -180,7 +316,7 @@ async fn jd_edwards_orchestration() {
         ]}))
     }
     let erp = Router::new().route("/jderest/v3/orchestrator/ShelfPrices", post(run));
-    let config = example_against("jd-edwards", erp).await.erp.unwrap();
+    let config = example_against("erp/jd-edwards", erp).await.erp.unwrap();
     let rows = config.source.unwrap().fetch().await.unwrap();
     let item = config.mapping.map(&rows[0]).unwrap();
     assert_eq!(item.list_cents, Some(40_000));
@@ -196,7 +332,7 @@ async fn an_error_on_any_page_fails_the_whole_fetch() {
         Json(json!({ "last_page": 2, "data": [{ "code": EAN, "gross_price": 1 }] })).into_response()
     }
     let erp = Router::new().route("/c/COMPANY_ID/products", get(products));
-    let config = example_against("fatture-in-cloud", erp).await.erp.unwrap();
+    let config = example_against("erp/fatture-in-cloud", erp).await.erp.unwrap();
     let error = config.source.unwrap().fetch().await.unwrap_err();
     assert!(error.to_string().contains("500"), "{error}");
 }
@@ -209,7 +345,7 @@ async fn credentials_do_not_follow_a_link_to_another_server() {
     let erp = Router::new()
         .route("/b1s/v1/Login", post(|| async { Json(json!({})) }))
         .route("/b1s/v1/Items", get(items));
-    let config = example_against("sap-business-one", erp).await.erp.unwrap();
+    let config = example_against("erp/sap-business-one", erp).await.erp.unwrap();
     let error = config.source.unwrap().fetch().await.unwrap_err();
     assert!(error.to_string().contains("another server"), "{error}");
 }
@@ -218,8 +354,8 @@ async fn credentials_do_not_follow_a_link_to_another_server() {
 /// `cargo test -- --ignored`. CI runs it.
 #[tokio::test]
 #[ignore = "needs a SQL Server"]
-async fn sql_server_with_the_zucchetti_example() {
-    let mut config = example("zucchetti-sql-server");
+async fn sql_server_with_the_example() {
+    let mut config = example("sql-server");
     let source = config["erp"]["source"].as_table_mut().unwrap();
     for (key, value) in [
         ("host", "127.0.0.1"),

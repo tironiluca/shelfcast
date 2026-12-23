@@ -6,7 +6,9 @@
 # of the service and of the last four fields below are examples of such a view.
 #
 # If you prefer SAP to send the changes (Integration Suite, a job), leave [erp.source] out and
-# POST to /api/ingest: see docs/erp.md.
+# POST to /api/ingest: see docs/connector.md.
+#
+# Written from the documentation and not yet tried on a real installation.
 
 bind = "0.0.0.0:8080"
 

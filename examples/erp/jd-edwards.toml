@@ -3,6 +3,8 @@
 # In Orchestrator Studio make an orchestration with one data request that joins the item master
 # (F4101), the branch (F4102) and the base price (F4106), and returns the array "items" with the
 # names used below. The names are yours to choose.
+#
+# Written from the documentation and not yet tried on a real installation.
 
 bind = "0.0.0.0:8080"
 

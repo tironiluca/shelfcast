@@ -10,8 +10,10 @@ of the same data, so they cannot disagree.
 
 - **One program to install.** The service, the database (SQLite) and the UI are a single file for
   Windows, Linux or macOS. A screen is any device with a browser.
-- **Reads the ERP you have.** SAP, JD Edwards, Zucchetti and Fatture in Cloud are configuration
-  files, not code. See [docs/erp.md](docs/erp.md) for how, and for what has been tested.
+- **One connector for any ERP.** It reads a JSON API, a SQL Server database or an exported file, or
+  the ERP sends its prices. No ERP is written in the code: a configuration file says where things
+  are, and `shelfcast check` shows what arrives to help write it. See
+  [docs/connector.md](docs/connector.md).
 - **Discounts that can be proved.** Every price is kept with its dates. A sale is shown as a
   discount only against the lowest price of the 30 days before it (art. 17-bis Codice del consumo,
   Directive 98/6/EC). If there is no such price, or it was not higher, the tag shows a plain price
@@ -50,10 +52,11 @@ Build the program with `cargo build --release` after `ng build`. The result,
 `server/target/release/shelfcast` (`.exe` on Windows), needs nothing else. CI builds it too: take it
 from the artifacts of a run.
 
-Then write a configuration, starting from the file for your ERP in [examples](examples):
+Then write a configuration, starting from the file in [examples](examples) for the way your ERP gives
+its data:
 
 ```sh
-shelfcast --config shelfcast.toml sync    # read the ERP once and print what happened
+shelfcast --config shelfcast.toml check   # what the ERP sends and where it goes; saves nothing
 shelfcast --config shelfcast.toml         # run
 ```
 
@@ -61,7 +64,7 @@ shelfcast --config shelfcast.toml         # run
 | --- | --- | --- |
 | `bind` | `127.0.0.1:8080` | This computer only. `0.0.0.0:8080` lets the screens connect. |
 | `data_dir` | `data` | The database and the token. This is the folder to back up. |
-| `[erp]` | none | See [docs/erp.md](docs/erp.md). |
+| `[erp]` | none | See [docs/connector.md](docs/connector.md). |
 
 | Environment variable | |
 | --- | --- |
@@ -86,7 +89,7 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/opt/shelfcast/shelfcast --config /etc/shelfcast/shelfcast.toml
-# Lines such as ERP_PASSWORD=..., readable by root only.
+# Lines such as ERP_SECRET=..., readable by root only.
 EnvironmentFile=-/etc/shelfcast/secrets
 # With data_dir = "/var/lib/shelfcast".
 StateDirectory=shelfcast
