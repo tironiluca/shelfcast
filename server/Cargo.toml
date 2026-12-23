@@ -3,6 +3,7 @@ name = "shelfcast"
 version = "0.1.0"
 edition = "2024"
 description = "Shelf prices from the ERP to printed tags and in-store screens"
+license = "MIT"
 publish = false
 
 [dependencies]

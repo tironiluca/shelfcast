@@ -115,3 +115,8 @@ through the code and is written for someone who knows C# and SQL and is new to R
 - Sales that start and end by themselves. Today the ERP, or a person, changes the price on the day.
 - Users with different rights. There is one token for the office.
 - A native Windows service and an installer.
+
+## Licence
+
+[MIT](LICENSE). The font inside it, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the
+SIL Open Font License 1.1.
