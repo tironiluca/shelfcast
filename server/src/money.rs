@@ -6,6 +6,8 @@
 
 use serde::Deserialize;
 
+use crate::problem::Problem;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Decimal {
@@ -19,7 +21,7 @@ pub enum Decimal {
 const MICROS_PER_CENT: i64 = 10_000;
 
 /// Parses `1.299,00`, `1299.00`, `€ 1.299,9`, `1299` into millionths.
-pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, String> {
+pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, Problem> {
     let text: String = raw
         .trim()
         .trim_start_matches("EUR")
@@ -27,7 +29,7 @@ pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, String> {
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '€' && *c != '\'')
         .collect();
-    let bad = || format!("'{}' is not a price", raw.trim());
+    let bad = || Problem::PriceInvalid(raw.trim().into());
 
     if text.is_empty() || !text.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',') {
         return Err(bad());
@@ -35,8 +37,9 @@ pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, String> {
     let separator = match decimal {
         Decimal::Comma => Some(','),
         Decimal::Point => Some('.'),
-        Decimal::Auto => guess_separator(&text)
-            .map_err(|()| format!("'{}' can be read in two ways: set `decimal`", raw.trim()))?,
+        Decimal::Auto => {
+            guess_separator(&text).map_err(|()| Problem::PriceAmbiguous(raw.trim().into()))?
+        }
     };
     let (whole, fraction) = match separator.and_then(|s| text.rsplit_once(s)) {
         Some((whole, fraction)) => (whole, fraction),
@@ -48,7 +51,7 @@ pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, String> {
     }
     let fraction = fraction.trim_end_matches('0');
     if fraction.len() > 6 {
-        return Err(format!("'{}' has too many decimals", raw.trim()));
+        return Err(Problem::PriceFraction(raw.trim().into()));
     }
     let fraction: i64 = format!("{fraction:0<6}").parse().map_err(|_| bad())?;
     let whole: i64 = if whole.is_empty() { 0 } else { whole.parse().map_err(|_| bad())? };
@@ -57,19 +60,18 @@ pub fn parse_micros(raw: &str, decimal: Decimal) -> Result<i64, String> {
 
 /// A JSON or SQL number. Rounding to a millionth drops the noise of binary floats (99.9 is stored
 /// as 99.900000000000006).
-pub fn micros_from_f64(value: f64) -> Result<i64, String> {
+pub fn micros_from_f64(value: f64) -> Result<i64, Problem> {
     let micros = (value * 1_000_000.0).round();
     if !(0.0..9e15).contains(&micros) {
-        return Err(format!("'{value}' is not a price"));
+        return Err(Problem::PriceInvalid(value.to_string()));
     }
     Ok(micros as i64)
 }
 
 /// A price that already includes VAT must be a whole number of cents.
-pub fn to_cents(micros: i64) -> Result<i64, String> {
+pub fn to_cents(micros: i64) -> Result<i64, Problem> {
     if micros % MICROS_PER_CENT != 0 {
-        let price = micros as f64 / 1_000_000.0;
-        return Err(format!("{price} has fractions of a cent"));
+        return Err(Problem::PriceFraction((micros as f64 / 1_000_000.0).to_string()));
     }
     Ok(micros / MICROS_PER_CENT)
 }
@@ -120,7 +122,7 @@ fn join_thousands(whole: &str, decimal: Option<char>) -> Option<String> {
 mod tests {
     use super::{Decimal::*, *};
 
-    fn cents(raw: &str, decimal: Decimal) -> Result<i64, String> {
+    fn cents(raw: &str, decimal: Decimal) -> Result<i64, Problem> {
         parse_micros(raw, decimal).and_then(to_cents)
     }
 

@@ -1,0 +1,45 @@
+ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 2rem;
+  padding: 1rem 1.25rem;
+
+  p {
+    margin: 0;
+  }
+}
+
+.what {
+  flex: 1 1 12rem;
+}
+
+.status {
+  color: var(--ink-soft);
+
+  &::before {
+    content: '';
+    display: inline-block;
+    width: 0.65rem;
+    height: 0.65rem;
+    margin-right: 0.5rem;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+  }
+  &.on {
+    color: var(--good);
+    font-weight: 650;
+
+    &::before {
+      background: currentColor;
+    }
+  }
+}

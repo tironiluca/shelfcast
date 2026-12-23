@@ -1,0 +1,104 @@
+<div class="page-head">
+  <h1>{{ i18n.t('products') }}</h1>
+  <button type="button" class="button primary" (click)="editing.set(null)">{{ i18n.t('newProduct') }}</button>
+</div>
+
+<div class="filters">
+  <input
+    class="input"
+    type="search"
+    [attr.aria-label]="i18n.t('search')"
+    [placeholder]="i18n.t('search')"
+    [(ngModel)]="search"
+  />
+  <select class="input" [attr.aria-label]="i18n.t('category')" [(ngModel)]="category">
+    <option value="">{{ i18n.t('allCategories') }}</option>
+    @for (entry of categories.hasValue() ? categories.value() : []; track entry.name) {
+      <option [value]="entry.name">{{ entry.name }} ({{ entry.products }})</option>
+    }
+  </select>
+  <label class="check"><input type="checkbox" [(ngModel)]="onSale" /> {{ i18n.t('onlyOnSale') }}</label>
+</div>
+
+@if (products.error()) {
+  <p class="message bad" role="alert">{{ i18n.t('offline') }}</p>
+} @else if (page(); as page) {
+  <div class="panel scroll">
+    @if (page.items.length) {
+      <table>
+        <thead>
+          <tr>
+            <th>{{ i18n.t('product') }}</th>
+            <th class="optional">{{ i18n.t('category') }}</th>
+            <th class="optional">{{ i18n.t('barcode') }}</th>
+            <th class="number">{{ i18n.t('onShelf') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of page.items; track item.ean) {
+            <tr>
+              <td>
+                <button type="button" class="name" (click)="editing.set(item)">
+                  <span>{{ item.brand }}</span> {{ item.model || item.description || item.ean }}
+                </button>
+                @if (item.queued) {
+                  <span class="flag">{{ i18n.t('tagQueued') }}</span>
+                }
+              </td>
+              <td class="optional soft">{{ item.category }}</td>
+              <td class="optional soft digits">{{ item.ean }}</td>
+              <td class="number">
+                @if (item.sale; as sale) {
+                  @switch (sale.status) {
+                    @case ('valid') {
+                      <span class="flag sale">−{{ sale.percent }}%</span>
+                    }
+                    @case ('no_history') {
+                      <span class="flag bad" [title]="i18n.t('noHistoryHint')">{{
+                        i18n.t('noHistory')
+                      }}</span>
+                    }
+                    @case ('not_lower') {
+                      <span class="flag bad" [title]="i18n.t('notLowerHint')">{{ i18n.t('notLower') }}</span>
+                    }
+                  }
+                }
+                <strong>{{ price(item.price_cents) }}</strong>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (filtered()) {
+      <div class="empty">
+        <p>{{ i18n.t('noMatch') }}</p>
+      </div>
+    } @else {
+      <div class="empty">
+        <p>{{ i18n.t('noProducts') }}</p>
+        <p class="soft">{{ i18n.t('noProductsHint') }}</p>
+      </div>
+    }
+  </div>
+
+  @if (page.total > size) {
+    <div class="pager">
+      <span class="soft">{{ offset() + 1 }}–{{ offset() + page.items.length }} / {{ page.total }}</span>
+      <button type="button" class="button" [disabled]="offset() === 0" (click)="offset.set(offset() - size)">
+        {{ i18n.t('previous') }}
+      </button>
+      <button
+        type="button"
+        class="button"
+        [disabled]="offset() + size >= page.total"
+        (click)="offset.set(offset() + size)"
+      >
+        {{ i18n.t('next') }}
+      </button>
+    </div>
+  }
+}
+
+@if (editing() !== undefined) {
+  <app-product-editor [item]="editing() ?? null" (closed)="closed($event)" />
+}

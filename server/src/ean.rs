@@ -1,27 +1,27 @@
 //! Barcodes: EAN-8, UPC-A, EAN-13 and GTIN-14.
 
+use crate::problem::Problem;
+
 /// Returns the canonical form of a barcode, or why it is not one.
 ///
 /// UPC-A gets its leading zero back, so the same product scanned or exported as 12 or 13 digits
 /// is one row.
-pub fn normalize(raw: &str) -> Result<String, String> {
+pub fn normalize(raw: &str) -> Result<String, Problem> {
     let digits = raw.trim();
-    if digits.is_empty() {
-        return Err("the barcode is empty".into());
-    }
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("'{digits}' is not a barcode: only digits are allowed"));
+    // ERPs fill the field with zeros when they have no barcode.
+    if digits.bytes().all(|b| b == b'0') {
+        return Err(Problem::BarcodeMissing);
     }
     let code = match digits.len() {
         12 => format!("0{digits}"),
         8 | 13 | 14 => digits.to_owned(),
-        n => return Err(format!("'{digits}' has {n} digits; a barcode has 8, 12, 13 or 14")),
+        _ => return Err(Problem::BarcodeInvalid(digits.into())),
     };
-    if code.bytes().all(|b| b == b'0') {
-        return Err("the barcode is all zeros".into());
+    if !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Problem::BarcodeInvalid(digits.into()));
     }
     if !has_valid_check_digit(&code) {
-        return Err(format!("'{digits}' has a wrong check digit"));
+        return Err(Problem::BarcodeCheckDigit(digits.into()));
     }
     Ok(code)
 }

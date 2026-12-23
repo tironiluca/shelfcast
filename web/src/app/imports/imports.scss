@@ -1,0 +1,103 @@
+.sources {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) minmax(20rem, 2fr);
+  align-items: start;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+section {
+  padding: 1.25rem;
+
+  p {
+    margin: 0.5rem 0;
+  }
+  .button {
+    margin-top: 0.75rem;
+  }
+}
+
+.file {
+  position: relative;
+  max-width: 100%;
+  overflow: hidden;
+
+  // Hidden from the eye but not from the keyboard.
+  input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  &:focus-within {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+.options {
+  margin-top: 1.25rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+}
+
+.runs-title {
+  margin: 2rem 0 0.75rem;
+}
+
+.run {
+  border-bottom: 1px solid var(--line);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+  summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.25rem;
+    padding: 0.75rem 1rem;
+    cursor: pointer;
+  }
+  // Nothing to open.
+  &.flat summary {
+    pointer-events: none;
+  }
+  &:not(.flat) .flag::after {
+    content: ' ▾';
+  }
+  > p {
+    margin: 0;
+    padding: 0 1rem 1rem;
+  }
+}
+
+.when {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.grow {
+  flex: 1;
+}
+
+.rejected {
+  max-height: 24rem;
+  margin: 0 1rem 1rem;
+  overflow: auto;
+}
+
+@media (max-width: 45rem) {
+  .sources {
+    grid-template-columns: 1fr;
+  }
+}

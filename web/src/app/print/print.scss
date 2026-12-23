@@ -1,0 +1,108 @@
+.size {
+  width: auto;
+}
+
+.message .button {
+  min-height: 2.25rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(18rem, 1fr) auto;
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+  input {
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--ink);
+  }
+  .what {
+    flex: 1;
+    display: grid;
+    font-size: 0.95rem;
+  }
+  .soft {
+    font-size: 0.85rem;
+  }
+  .number {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+  }
+}
+
+.sheets {
+  display: grid;
+  gap: 1.5rem;
+  zoom: 0.62;
+}
+
+.sheet {
+  width: 210mm;
+  height: 297mm;
+  display: grid;
+  align-content: start;
+  background: #fff;
+  box-shadow: 0 1px 8px rgb(18 32 58 / 0.2);
+
+  &.small {
+    grid-template: repeat(8, 37mm) / repeat(3, 70mm);
+  }
+  &.medium {
+    grid-template: repeat(4, 74mm) / repeat(2, 105mm);
+  }
+  &.large {
+    grid-template: repeat(2, 148mm) / 210mm;
+  }
+
+  // Where to cut.
+  app-tag {
+    outline: 0.1mm dashed #aab2c2;
+    outline-offset: -0.05mm;
+  }
+}
+
+@media (max-width: 62rem) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .sheets {
+    zoom: 0.42;
+  }
+}
+
+@media print {
+  .controls,
+  .list {
+    display: none;
+  }
+  .columns,
+  .sheets {
+    display: block;
+    zoom: 1;
+  }
+  .sheet {
+    box-shadow: none;
+    break-after: page;
+    overflow: hidden;
+    // Without it browsers drop the yellow of the sales.
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+
+    &:last-child {
+      break-after: auto;
+    }
+  }
+}

@@ -1,0 +1,26 @@
+@if (content(); as content) {
+  @if (items().length) {
+    @for (page of [pageIndex()]; track page) {
+      <main [style.--columns]="grid().columns" [style.--rows]="grid().rows">
+        @for (item of items(); track item.ean) {
+          <app-tag [item]="item" [locale]="content.locale" />
+        }
+      </main>
+    }
+  } @else {
+    <p class="notice">{{ t('screenEmpty') }}</p>
+  }
+  <footer>
+    <span>{{ content.store }}</span>
+    @if (staleSince(); as time) {
+      <span class="stale" role="status">{{ t('screenOffline', { time }) }}</span>
+    }
+    @if (pageCount() > 1) {
+      <span>{{ pageIndex() + 1 }} / {{ pageCount() }}</span>
+    }
+  </footer>
+} @else if (deleted()) {
+  <p class="notice">{{ t('screenDeleted') }}</p>
+} @else if (!online()) {
+  <p class="notice">{{ t('offline') }}</p>
+}

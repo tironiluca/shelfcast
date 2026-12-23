@@ -1,0 +1,49 @@
+<div class="page-head">
+  <h1>{{ i18n.t('displays') }}</h1>
+  <button type="button" class="button primary" (click)="editing.set(null)">{{ i18n.t('newDisplay') }}</button>
+</div>
+
+@if (error() || displays.error()) {
+  <p class="message bad" role="alert">{{ error() || i18n.t('offline') }}</p>
+}
+@if (displays.hasValue()) {
+  @if (displays.value().length) {
+    <ul>
+      @for (display of displays.value(); track display.id) {
+        <li class="panel">
+          <div class="what">
+            <h2>{{ display.name }}</h2>
+            <p class="soft">{{ content(display) }}</p>
+          </div>
+          <p class="status" [class.on]="display.connected > 0">
+            {{ i18n.t(display.connected ? 'connected' : 'notConnected') }}
+            @if (display.connected > 1) {
+              × {{ display.connected }}
+            }
+          </p>
+          <div class="row">
+            <a class="button" [href]="link(display)" target="_blank" rel="noopener">{{
+              i18n.t('openScreen')
+            }}</a>
+            <button type="button" class="button" (click)="copy(display)">
+              {{ i18n.t(copied() === display.id ? 'copied' : 'copyLink') }}
+            </button>
+            <button type="button" class="button" (click)="editing.set(display)">{{ i18n.t('edit') }}</button>
+            <button type="button" class="button danger" (click)="remove(display)">
+              {{ i18n.t('delete') }}
+            </button>
+          </div>
+        </li>
+      }
+    </ul>
+  } @else {
+    <div class="panel empty">
+      <p>{{ i18n.t('noDisplays') }}</p>
+      <p class="soft">{{ i18n.t('noDisplaysHint') }}</p>
+    </div>
+  }
+}
+
+@if (editing() !== undefined) {
+  <app-display-editor [display]="editing() ?? null" (closed)="closed($event)" />
+}

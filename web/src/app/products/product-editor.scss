@@ -1,0 +1,49 @@
+.preview {
+  display: grid;
+  place-items: center;
+  margin: 0 -1.5rem 1.25rem;
+  padding: 1.25rem;
+  background: var(--ground);
+
+  app-tag {
+    width: min(24rem, 100%);
+    aspect-ratio: 105 / 74;
+  }
+}
+
+fieldset {
+  margin: 1.25rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.attribute {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+details {
+  margin-top: 1.25rem;
+}
+
+summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.message {
+  margin-top: 1rem;
+}
+
+.done {
+  align-self: center;
+  color: var(--good);
+}

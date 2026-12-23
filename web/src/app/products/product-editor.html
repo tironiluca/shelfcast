@@ -1,0 +1,108 @@
+<dialog #dialog (close)="onClose()" aria-labelledby="editor-title">
+  <form novalidate (submit)="save($event)">
+    <h2 id="editor-title">{{ i18n.t(item() ? 'editProduct' : 'newProduct') }}</h2>
+
+    @if (item(); as item) {
+      <div class="preview"><app-tag [item]="item" [locale]="locale()" [barcode]="true" /></div>
+      @if (item.sale?.status === 'no_history') {
+        <p class="message bad">{{ i18n.t('noHistoryHint') }}</p>
+      } @else if (item.sale?.status === 'not_lower') {
+        <p class="message bad">{{ i18n.t('notLowerHint') }}</p>
+      }
+    }
+
+    <div class="form-grid">
+      <label class="field">
+        {{ i18n.t('listPrice') }}
+        <input class="input" type="number" step="0.01" inputmode="decimal" [formField]="form.listPrice" />
+      </label>
+      <label class="field">
+        {{ i18n.t('salePrice') }}
+        <input class="input" type="number" step="0.01" inputmode="decimal" [formField]="form.salePrice" />
+        <small>{{ i18n.t('salePriceHint') }}</small>
+      </label>
+      @if (!item()) {
+        <label class="field wide">
+          {{ i18n.t('barcode') }}
+          <input class="input" inputmode="numeric" [formField]="form.ean" />
+        </label>
+      }
+      <label class="field">{{ i18n.t('brand') }}<input class="input" [formField]="form.brand" /></label>
+      <label class="field">{{ i18n.t('model') }}<input class="input" [formField]="form.model" /></label>
+      <label class="field">{{ i18n.t('category') }}<input class="input" [formField]="form.category" /></label>
+      <label class="field"
+        >{{ i18n.t('energyClass') }}<input class="input" [formField]="form.energyClass"
+      /></label>
+      <label class="field wide"
+        >{{ i18n.t('description') }}<input class="input" [formField]="form.description"
+      /></label>
+    </div>
+
+    <fieldset>
+      <legend>{{ i18n.t('attributes') }}</legend>
+      @for (attribute of form.attributes; track $index) {
+        <div class="attribute">
+          <input
+            class="input"
+            [attr.aria-label]="i18n.t('name')"
+            [placeholder]="i18n.t('name')"
+            [formField]="attribute.name"
+          />
+          <input
+            class="input"
+            [attr.aria-label]="i18n.t('value')"
+            [placeholder]="i18n.t('value')"
+            [formField]="attribute.value"
+          />
+          <button type="button" class="button plain" (click)="removeAttribute($index)">
+            {{ i18n.t('remove') }}
+          </button>
+        </div>
+      }
+      <button type="button" class="button" (click)="addAttribute()">{{ i18n.t('addAttribute') }}</button>
+    </fieldset>
+
+    @if (history.hasValue()) {
+      <details>
+        <summary>{{ i18n.t('history') }}</summary>
+        <table>
+          <thead>
+            <tr>
+              <th>{{ i18n.t('from') }}</th>
+              <th>{{ i18n.t('to') }}</th>
+              <th class="number">{{ i18n.t('listPrice') }}</th>
+              <th class="number">{{ i18n.t('salePrice') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (period of history.value(); track period.valid_from) {
+              <tr>
+                <td>{{ date(period.valid_from) }}</td>
+                <td>{{ period.valid_to ? date(period.valid_to) : i18n.t('now') }}</td>
+                <td class="number">{{ price(period.list_cents) }}</td>
+                <td class="number">{{ period.sale_cents ? price(period.sale_cents) : '' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    }
+
+    @if (error()) {
+      <p class="message bad" role="alert">{{ error() }}</p>
+    }
+    <div class="dialog-actions">
+      <button class="button primary" [disabled]="busy() || form().invalid()">{{ i18n.t('save') }}</button>
+      <button type="button" class="button" (click)="dialog.close()">{{ i18n.t('cancel') }}</button>
+      @if (item()) {
+        @if (queued()) {
+          <span class="push done" role="status">{{ i18n.t('queued') }}</span>
+        } @else {
+          <button type="button" class="button push" [disabled]="busy()" (click)="queueTag()">
+            {{ i18n.t('queueTag') }}
+          </button>
+        }
+      }
+    </div>
+  </form>
+</dialog>

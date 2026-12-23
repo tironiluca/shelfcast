@@ -1,0 +1,74 @@
+<div class="controls">
+  <div class="page-head">
+    <h1>{{ i18n.t('print') }}</h1>
+    @if (selected().length) {
+      <div class="row">
+        <label class="row">
+          {{ i18n.t('size') }}
+          <select class="input size" [(ngModel)]="size">
+            @for (option of sizes; track option.key) {
+              <option [value]="option.key">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="button primary" (click)="print()">
+          {{ i18n.t('printNow') }} ({{ selected().length }})
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (printed().length) {
+    <div class="message row" role="status">
+      <strong>{{ i18n.t('printedQuestion') }}</strong>
+      <button type="button" class="button primary" (click)="clear()">{{ i18n.t('markPrinted') }}</button>
+      <button type="button" class="button" (click)="printed.set([])">{{ i18n.t('keepQueue') }}</button>
+    </div>
+  }
+  @if (result()) {
+    <p class="message" role="status">{{ result() }}</p>
+  }
+  @if (error() || queue.error()) {
+    <p class="message bad" role="alert">{{ error() || i18n.t('offline') }}</p>
+  }
+</div>
+
+@if (queue.hasValue()) {
+  @if (queue.value().items.length) {
+    <div class="columns">
+      <div class="panel list">
+        @for (item of queue.value().items; track item.ean) {
+          <label class="entry">
+            <input type="checkbox" [checked]="!skipped().has(item.ean)" (change)="toggle(item.ean)" />
+            <span class="what">
+              <strong>{{ item.brand }} {{ item.model || item.ean }}</strong>
+              @if (item.queued; as reason) {
+                <span class="soft">{{ i18n.t($any('reason_' + reason)) }}</span>
+              }
+            </span>
+            <span class="number">{{ price(item.price_cents) }}</span>
+          </label>
+        }
+      </div>
+      <div class="sheets">
+        @for (sheet of sheets(); track $index) {
+          <div class="sheet" [class]="size()">
+            @for (item of sheet; track item.ean) {
+              <app-tag
+                [item]="item"
+                [locale]="session.store()!.locale"
+                [barcode]="true"
+                [details]="details()"
+              />
+            }
+          </div>
+        }
+      </div>
+    </div>
+  } @else {
+    <div class="panel empty">
+      <p>{{ i18n.t('queueEmpty') }}</p>
+      <p class="soft">{{ i18n.t('queueEmptyHint') }}</p>
+    </div>
+  }
+}

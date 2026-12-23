@@ -1,0 +1,258 @@
+// Every length is in container units, so one layout serves a 7 cm label and a 65" screen.
+:host {
+  display: block;
+  container-type: size;
+  background: #fff;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.tag {
+  // The unit follows the shorter side, corrected for tags that are much wider than tall.
+  --u: min(1cqw, 1.75cqh);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: calc(4 * var(--u)) calc(5 * var(--u)) 0;
+  font-size: calc(4 * var(--u));
+  line-height: 1.2;
+}
+
+p,
+dl,
+dd,
+figure {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(3 * var(--u));
+}
+
+.name {
+  min-width: 0;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: calc(4.2 * var(--u));
+}
+
+.model {
+  font-weight: 800;
+  font-size: calc(7 * var(--u));
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+// The colours of the EU label, so that a class is recognised from afar.
+.energy {
+  flex: none;
+  align-self: flex-start;
+  padding: 0 calc(4.4 * var(--u)) 0 calc(2 * var(--u));
+  background: var(--class, #6b7280);
+  color: #fff;
+  clip-path: polygon(0 0, calc(100% - 2.6 * var(--u)) 0, 100% 50%, calc(100% - 2.6 * var(--u)) 100%, 0 100%);
+  font-weight: 800;
+  font-size: calc(6 * var(--u));
+  line-height: 1.35;
+
+  &[data-class='A'] {
+    --class: #00843d;
+  }
+  &[data-class='B'] {
+    --class: #3f9c35;
+  }
+  &[data-class='C'] {
+    --class: #8ab91c;
+    color: #10203a;
+  }
+  &[data-class='D'] {
+    --class: #ffe500;
+    color: #10203a;
+  }
+  &[data-class='E'] {
+    --class: #f7a600;
+    color: #10203a;
+  }
+  &[data-class='F'] {
+    --class: #e8601c;
+  }
+  &[data-class='G'] {
+    --class: #d4161f;
+  }
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(1 * var(--u)) calc(5 * var(--u));
+  margin-top: calc(3 * var(--u));
+  min-height: 0;
+  overflow: hidden;
+
+  dt {
+    font-size: calc(3 * var(--u));
+    color: var(--ink-soft);
+  }
+  dd {
+    font-weight: 650;
+  }
+}
+
+.foot {
+  margin: auto calc(-5 * var(--u)) 0;
+  padding: calc(2.4 * var(--u)) calc(5 * var(--u)) calc(2.8 * var(--u));
+}
+
+:host(.discount) .foot {
+  background: var(--sale);
+}
+
+.claim {
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--u));
+  margin-bottom: calc(1 * var(--u));
+}
+
+.prior {
+  flex: 1;
+  text-align: right;
+  text-wrap: balance;
+  font-size: calc(3.4 * var(--u));
+
+  s {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+}
+
+.pay {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(3 * var(--u));
+}
+
+:host(.paper) .pay {
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.percent {
+  flex: none;
+  padding: calc(0.6 * var(--u)) calc(1.8 * var(--u));
+  background: var(--ink);
+  color: #fff;
+  font-weight: 750;
+  font-size: calc(5 * var(--u));
+  white-space: nowrap;
+}
+
+.amount {
+  font-size: calc(var(--price, 16) * var(--u));
+  font-weight: 850;
+  font-stretch: 85%;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// Room for a price of five digits beside the barcode.
+:host(.paper) {
+  --price: 14;
+
+  // Still readable on the smallest label.
+  .prior {
+    font-size: max(2.6mm, calc(3.4 * var(--u)));
+  }
+}
+
+.euro {
+  font-size: 0.5em;
+  font-weight: 700;
+  margin-right: 0.15em;
+  vertical-align: 0.55em;
+}
+
+.cents {
+  font-size: 0.5em;
+  vertical-align: 0.55em;
+  letter-spacing: 0;
+}
+
+.bars {
+  // 0.264 mm per module is the smallest that every till reads: 95 modules are 25 mm.
+  width: max(26mm, calc(30 * var(--u)));
+  flex: none;
+  padding: calc(1 * var(--u)) calc(1.5 * var(--u)) 0;
+  background: #fff;
+  text-align: center;
+
+  svg {
+    display: block;
+    width: 100%;
+    height: calc(9 * var(--u));
+    shape-rendering: crispEdges;
+  }
+  figcaption {
+    font-size: calc(2.8 * var(--u));
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// A tall screen with one product: fill it, do not stretch it.
+@container (aspect-ratio < 0.85) {
+  .tag {
+    padding-top: calc(7 * var(--u));
+  }
+  .brand {
+    font-size: calc(6 * var(--u));
+  }
+  .model {
+    font-size: calc(13 * var(--u));
+    -webkit-line-clamp: 3;
+  }
+  .energy {
+    font-size: calc(10 * var(--u));
+  }
+  .facts {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: calc(5 * var(--u));
+    margin-top: calc(9 * var(--u));
+
+    dt {
+      font-size: calc(4.5 * var(--u));
+    }
+    dd {
+      font-size: calc(8 * var(--u));
+    }
+  }
+  .foot {
+    padding-block: calc(5 * var(--u)) calc(6 * var(--u));
+  }
+  .prior {
+    font-size: calc(4.2 * var(--u));
+  }
+  .pay {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: calc(2 * var(--u));
+  }
+  .percent {
+    font-size: calc(9 * var(--u));
+  }
+  .amount {
+    --price: 27;
+  }
+}

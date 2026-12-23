@@ -1,0 +1,64 @@
+<div class="tag">
+  <div class="head">
+    <div class="name">
+      <p class="brand">{{ item().brand }}</p>
+      <p class="model">{{ item().model || item().description }}</p>
+    </div>
+    @if (item().energy_class; as energy) {
+      <span
+        class="energy"
+        [attr.data-class]="energy.charAt(0)"
+        [attr.aria-label]="energyLabel() + ' ' + energy"
+      >
+        {{ energy }}
+      </span>
+    }
+  </div>
+
+  @if (facts().length) {
+    <dl class="facts">
+      @for (fact of facts(); track fact[0]) {
+        <div>
+          <dt>{{ fact[0] }}</dt>
+          <dd>{{ fact[1] }}</dd>
+        </div>
+      }
+    </dl>
+  }
+
+  <div class="foot">
+    @if (prior(); as prior) {
+      <div class="claim">
+        @if (barcode()) {
+          <ng-container [ngTemplateOutlet]="percent" />
+        }
+        <p class="prior">
+          {{ prior.label }} <s>{{ prior.price }}</s>
+        </p>
+      </div>
+    }
+    <div class="pay">
+      @if (bars(); as bars) {
+        <figure class="bars">
+          <svg [attr.viewBox]="'0 0 ' + bars.width + ' 1'" preserveAspectRatio="none" aria-hidden="true">
+            <path [attr.d]="bars.path" />
+          </svg>
+          <figcaption>{{ item().ean }}</figcaption>
+        </figure>
+      } @else {
+        <ng-container [ngTemplateOutlet]="percent" />
+      }
+      <p class="amount">
+        <span class="euro">€</span>{{ price().whole
+        }}<span class="cents">{{ price().separator }}{{ price().cents }}</span>
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- Next to the price on a screen; above it on paper, where the barcode takes that place. -->
+<ng-template #percent>
+  @if (discount()?.percent; as percent) {
+    <span class="percent">−{{ percent }}%</span>
+  }
+</ng-template>

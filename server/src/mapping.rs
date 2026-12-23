@@ -10,6 +10,7 @@ use crate::{
     ingest::Incoming,
     money::{self, Decimal},
     path,
+    problem::Problem,
 };
 
 /// The columns Shelfcast understands.
@@ -120,7 +121,7 @@ impl Mapping {
 
     /// The outer `None` means the ERP does not send this price; the inner one that it is empty or
     /// zero, which is how ERPs say "no price".
-    fn price(&self, row: &Value, field: Field) -> Result<Option<Option<i64>>, String> {
+    fn price(&self, row: &Value, field: Field) -> Result<Option<Option<i64>>, Problem> {
         let Some(value) = self.get(row, field) else { return Ok(None) };
         let micros = match value {
             Value::Number(n) => money::micros_from_f64(n.as_f64().unwrap_or(f64::NAN))?,
@@ -140,7 +141,7 @@ impl Mapping {
         Ok(Some(Some(cents)))
     }
 
-    fn vat_rate(&self, row: &Value) -> Result<i64, String> {
+    fn vat_rate(&self, row: &Value) -> Result<i64, Problem> {
         match self.get(row, Field::VatRate) {
             Some(Value::Number(n)) => money::micros_from_f64(n.as_f64().unwrap_or(f64::NAN)),
             Some(other) if !scalar(other).is_empty() => {
@@ -148,22 +149,22 @@ impl Mapping {
             }
             _ => match self.default_vat_rate {
                 Some(rate) => money::micros_from_f64(rate),
-                None => Err("the price is net but there is no VAT rate".into()),
+                None => Err(Problem::VatMissing),
             },
         }
     }
 
     /// On error, the barcode is still returned when it could be read: a product whose price is
     /// broken today has not left the catalogue.
-    pub fn map(&self, row: &Value) -> Result<Incoming, (Option<String>, String)> {
-        let raw = self.text(row, Field::Ean).ok_or((None, "there is no barcode column".into()))?;
+    pub fn map(&self, row: &Value) -> Result<Incoming, (Option<String>, Problem)> {
+        let raw = self.text(row, Field::Ean).ok_or((None, Problem::BarcodeMissing))?;
         let ean = ean::normalize(&raw).map_err(|e| (None, e))?;
         self.map_rest(row, ean.clone()).map_err(|e| (Some(ean), e))
     }
 
-    fn map_rest(&self, row: &Value, ean: String) -> Result<Incoming, String> {
+    fn map_rest(&self, row: &Value, ean: String) -> Result<Incoming, Problem> {
         let list_cents = match self.price(row, Field::ListPrice)? {
-            Some(None) => return Err("the price is empty or zero".into()),
+            Some(None) => return Err(Problem::PriceMissing),
             Some(price) => price,
             None => None,
         };
@@ -171,7 +172,7 @@ impl Mapping {
         if let (Some(list), Some(Some(sale))) = (list_cents, sale_cents)
             && sale > list
         {
-            return Err("the sale price is higher than the list price".into());
+            return Err(Problem::SaleTooHigh);
         }
         let mut attributes = Map::new();
         for (label, path) in &self.attributes {
@@ -235,7 +236,7 @@ mod tests {
     fn never_puts_a_free_product_on_the_shelf() {
         let (ean, error) = Mapping::default().map(&json!({ "ean": EAN, "price": 0 })).unwrap_err();
         assert_eq!(ean.as_deref(), Some(EAN));
-        assert!(error.contains("zero"), "{error}");
+        assert_eq!(error, Problem::PriceMissing);
     }
 
     #[test]

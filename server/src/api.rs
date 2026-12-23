@@ -344,7 +344,7 @@ async fn save_product(
     Path(ean): Path<String>,
     Json(input): Json<ProductInput>,
 ) -> Result<Json<Report>> {
-    let ean = ean::normalize(&ean).map_err(Error::Invalid)?;
+    let ean = ean::normalize(&ean).map_err(|problem| Error::Invalid(problem.to_string()))?;
     if input.list_cents <= 0 || input.sale_cents.is_some_and(|sale| sale <= 0) {
         return Err(Error::Invalid("a price must be higher than zero".into()));
     }
@@ -620,7 +620,11 @@ async fn display_events(
             }
         }
     };
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+    // A named event and not a comment: the page must hear it, to notice a dead connection.
+    let ping = KeepAlive::new()
+        .interval(Duration::from_secs(15))
+        .event(Event::default().event("ping").data(""));
+    Ok(Sse::new(stream).keep_alive(ping))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -11,5 +11,6 @@ pub mod ingest;
 pub mod mapping;
 pub mod money;
 pub mod path;
+pub mod problem;
 pub mod shelf;
 pub mod ui;

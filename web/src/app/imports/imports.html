@@ -1,0 +1,161 @@
+<div class="page-head">
+  <h1>{{ i18n.t('imports') }}</h1>
+</div>
+
+<div class="sources">
+  <section class="panel">
+    <h2>{{ i18n.t('source_erp') }}</h2>
+    @if (erp.hasValue()) {
+      @if (erp.value().kind) {
+        <p>
+          {{
+            erp.value().every_seconds
+              ? i18n.t('erpEvery', { n: minutes(erp.value().every_seconds!) })
+              : i18n.t('erpManual')
+          }}
+        </p>
+        <button type="button" class="button primary" [disabled]="busy()" (click)="sync()">
+          {{ i18n.t('syncNow') }}
+        </button>
+      } @else {
+        <p>{{ i18n.t('erpNone') }}</p>
+        <p class="soft">{{ i18n.t('erpNoneHint') }}</p>
+      }
+    }
+  </section>
+
+  <section class="panel">
+    <h2>{{ i18n.t('uploadCsv') }}</h2>
+    <label class="button file" [class.primary]="!file()">
+      <input
+        #picker
+        type="file"
+        accept=".csv,.txt,text/csv"
+        (click)="picker.value = ''"
+        (change)="choose(picker.files)"
+      />
+      {{ file()?.name ?? i18n.t('chooseFile') }}
+    </label>
+
+    @if (file()) {
+      <div class="form-grid options">
+        <label class="field">
+          {{ i18n.t('categoryOfFile') }}
+          <input class="input" [(ngModel)]="category" />
+          <small>{{ i18n.t('categoryOfFileHint') }}</small>
+        </label>
+        <label class="field">
+          {{ i18n.t('decimal') }}
+          <select class="input" [(ngModel)]="decimal">
+            @for (option of decimals; track option) {
+              <option [value]="option">{{ i18n.t($any('decimal_' + option)) }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          {{ i18n.t('forStore') }}
+          <select class="input" [(ngModel)]="store">
+            <option value="">{{ i18n.t('allStores') }}</option>
+            @for (option of session.stores.value(); track option.id) {
+              <option [value]="option.code">{{ option.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="check wide"
+          ><input type="checkbox" [(ngModel)]="full" /> {{ i18n.t('fullCatalogue') }}</label
+        >
+        @if (ignored().length) {
+          <fieldset class="wide">
+            <legend>{{ i18n.t('keepColumns') }}</legend>
+            <div class="row">
+              @for (column of ignored(); track column) {
+                <label class="check"
+                  ><input type="checkbox" [checked]="kept().has(column)" (change)="keep(column)" />
+                  {{ column }}</label
+                >
+              }
+            </div>
+          </fieldset>
+        }
+      </div>
+      <div class="row">
+        <button type="button" class="button primary" [disabled]="busy()" (click)="upload(false)">
+          {{ i18n.t('import') }}
+        </button>
+        <button type="button" class="button" [disabled]="busy()" (click)="upload(true)">
+          {{ i18n.t('preview') }}
+        </button>
+      </div>
+    }
+  </section>
+</div>
+
+@if (error()) {
+  <p class="message bad" role="alert">{{ error() }}</p>
+}
+@if (report(); as report) {
+  <div class="message" role="status">
+    <strong>{{ i18n.t(report.dry_run ? 'preview' : 'status_ok') }}:</strong> {{ summary(report) }}
+  </div>
+  @if (report.rejected.length) {
+    <ng-container
+      [ngTemplateOutlet]="rejected"
+      [ngTemplateOutletContext]="{ rows: report.rejected, csv: reportIsCsv() }"
+    />
+  }
+}
+
+<h2 class="runs-title">{{ i18n.t('runs') }}</h2>
+@if (runs.hasValue()) {
+  <div class="panel">
+    @for (run of runs.value(); track run.id) {
+      <details class="run" [class.flat]="!run.message && !run.report.rejected?.length">
+        <summary>
+          <span class="when">{{ time(run.started_at) }}</span>
+          <span>{{ i18n.t($any('source_' + run.source)) }}</span>
+          <span class="soft grow">{{ run.status === 'failed' ? '' : summary(run.report) }}</span>
+          <span class="flag" [class.bad]="run.status !== 'ok'">{{
+            i18n.t($any('status_' + run.status))
+          }}</span>
+        </summary>
+        @if (run.message) {
+          <p class="soft">{{ run.message }}</p>
+        }
+        @if (run.report.rejected?.length) {
+          <ng-container
+            [ngTemplateOutlet]="rejected"
+            [ngTemplateOutletContext]="{ rows: run.report.rejected, csv: run.source === 'csv' }"
+          />
+        }
+      </details>
+    } @empty {
+      <div class="empty">
+        <p>{{ i18n.t('noRuns') }}</p>
+      </div>
+    }
+  </div>
+}
+
+<ng-template #rejected let-rows="rows" let-csv="csv">
+  <div class="panel scroll rejected">
+    <table>
+      <thead>
+        <tr>
+          <th class="number">{{ i18n.t('row') }}</th>
+          <th>{{ i18n.t('barcode') }}</th>
+          <th>{{ i18n.t('reason') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows; track $index) {
+          <tr>
+            <!-- As a spreadsheet counts them, with the header first. -->
+            <td class="number">{{ row.row + (csv ? 1 : 0) }}</td>
+            <td>{{ row.ean }}</td>
+            <td>{{ i18n.t($any(row.code), { value: row.value ?? '' }) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>

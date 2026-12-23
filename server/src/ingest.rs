@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::{SqliteConnection, SqlitePool, types::Json};
 
-use crate::mapping::Mapping;
+use crate::{mapping::Mapping, problem::Problem};
 
 /// One product as it arrives. `None` means "not sent": what is stored stays as it is.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -62,6 +62,8 @@ pub struct Rejected {
     pub row: usize,
     pub ean: Option<String>,
     pub reason: String,
+    #[serde(flatten)]
+    pub problem: Problem,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -86,10 +88,11 @@ impl Report {
         self.created + self.updated + self.price_changes + self.removed > 0
     }
 
-    fn reject(&mut self, row: usize, ean: Option<String>, reason: String) {
+    fn reject(&mut self, row: usize, ean: Option<String>, problem: Problem) {
         self.rejected_count += 1;
         if self.rejected.len() < MAX_REJECTED {
-            self.rejected.push(Rejected { row, ean, reason });
+            let reason = problem.to_string();
+            self.rejected.push(Rejected { row, ean, reason, problem });
         }
     }
 }
@@ -108,7 +111,7 @@ pub async fn apply_rows(
     apply(pool, rows.iter().map(|row| mapping.map(row)).collect(), options).await
 }
 
-type Mapped = Result<Incoming, (Option<String>, String)>;
+type Mapped = Result<Incoming, (Option<String>, Problem)>;
 
 pub async fn apply(
     pool: &SqlitePool,
@@ -133,9 +136,9 @@ pub async fn apply(
         let row_number = index + 1;
         let item = match row {
             Ok(item) => item,
-            Err((ean, reason)) => {
+            Err((ean, problem)) => {
                 listed.extend(ean.clone());
-                report.reject(row_number, ean, reason);
+                report.reject(row_number, ean, problem);
                 continue;
             }
         };
@@ -145,14 +148,14 @@ pub async fn apply(
                 Some(id) => vec![*id],
                 None => {
                     listed.insert(item.ean.clone());
-                    let reason = format!("there is no store with code '{code}'");
-                    report.reject(row_number, Some(item.ean), reason);
+                    let problem = Problem::StoreUnknown(code.clone());
+                    report.reject(row_number, Some(item.ean), problem);
                     continue;
                 }
             },
         };
         if targets.iter().any(|id| seen.contains(&(*id, item.ean.clone()))) {
-            report.reject(row_number, Some(item.ean), "the barcode is there twice".into());
+            report.reject(row_number, Some(item.ean), Problem::BarcodeTwice);
             continue;
         }
 

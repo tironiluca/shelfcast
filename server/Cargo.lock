@@ -2326,6 +2326,7 @@ dependencies = [
  "sqlx",
  "subtle",
  "tempfile",
+ "thiserror",
  "tiberius",
  "tokio",
  "tokio-util",
