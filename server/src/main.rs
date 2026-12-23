@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand};
 use shelfcast::{
     api,
     app::App,
+    backup,
     config::Config,
     db, demo,
     erp::{inspect::inspect, parse_csv},
@@ -40,6 +41,8 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Copy the database to a new file, also while the service runs.
+    Backup { file: PathBuf },
     /// Import a CSV file.
     Import {
         file: PathBuf,
@@ -73,11 +76,19 @@ async fn main() -> anyhow::Result<()> {
         .init();
     let cli = Cli::parse();
     let config = Config::load(cli.config)?;
+    let command = cli.command.unwrap_or(Command::Serve);
+    if let Command::Backup { file } = command {
+        // Before the database is opened as usual, which would create or migrate it.
+        backup::copy(&config.database_file(), &file).await?;
+        println!("{}", file.display());
+        return Ok(());
+    }
     fs::create_dir_all(&config.data_dir)
         .with_context(|| format!("cannot create {}", config.data_dir.display()))?;
     let pool = db::open(&config.database_file()).await?;
 
-    match cli.command.unwrap_or(Command::Serve) {
+    match command {
+        Command::Backup { .. } => unreachable!("done above"),
         Command::Serve => serve(config, pool).await,
         Command::Demo => demo::fill(&pool).await,
         Command::Check => check(&config, &pool).await,
@@ -150,6 +161,10 @@ fn print(report: &Report) -> anyhow::Result<()> {
 async fn serve(config: Config, pool: sqlx::SqlitePool) -> anyhow::Result<()> {
     let admin_token = config.admin_token()?;
     let ingest_token = std::env::var("SHELFCAST_INGEST_TOKEN").ok().filter(|t| !t.is_empty());
+    if let Some(backup) = config.backup.clone() {
+        // Nobody waits for it: an unfinished copy keeps its `.part` name and is made again.
+        tokio::spawn(backup::daily_forever(config.database_file(), backup));
+    }
     let app = App::new(pool, config.erp, admin_token, ingest_token);
     let sync = tokio::spawn(app.clone().sync_forever());
 

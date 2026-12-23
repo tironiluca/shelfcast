@@ -3,7 +3,7 @@ use std::{fs, net::SocketAddr, path::PathBuf};
 use anyhow::Context;
 use serde::Deserialize;
 
-use crate::erp::ErpConfig;
+use crate::{backup::BackupConfig, erp::ErpConfig};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -12,6 +12,8 @@ pub struct Config {
     pub bind: SocketAddr,
     pub data_dir: PathBuf,
     pub erp: Option<ErpConfig>,
+    /// One copy of the database a day.
+    pub backup: Option<BackupConfig>,
 }
 
 impl Default for Config {
@@ -20,6 +22,7 @@ impl Default for Config {
             bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
             data_dir: PathBuf::from("data"),
             erp: None,
+            backup: None,
         }
     }
 }

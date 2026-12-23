@@ -47,3 +47,14 @@ impl TestDb {
         self.items().await.into_iter().find(|item| item.ean == ean).expect("not on the shelf")
     }
 }
+
+/// A valid barcode for each number.
+pub fn ean8(index: u32) -> String {
+    let body = format!("{:07}", 2_000_000 + index);
+    let sum: u32 = body
+        .bytes()
+        .enumerate()
+        .map(|(i, b)| u32::from(b - b'0') * if i % 2 == 0 { 3 } else { 1 })
+        .sum();
+    format!("{body}{}", (10 - sum % 10) % 10)
+}

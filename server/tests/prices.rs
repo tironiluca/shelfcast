@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{EAN, OTHER, database, day};
+use common::{EAN, OTHER, database, day, ean8};
 use serde_json::json;
 use shelfcast::{
     ingest::{Mode, Options},
@@ -171,14 +171,4 @@ async fn a_dry_run_reports_and_saves_nothing() {
     let report = db.apply_with(dry, &rows).await.unwrap();
     assert_eq!((report.created, report.rejected_count), (1, 1), "the second is a duplicate");
     assert!(db.items().await.is_empty());
-}
-
-fn ean8(index: u32) -> String {
-    let body = format!("{:07}", 2_000_000 + index);
-    let sum: u32 = body
-        .bytes()
-        .enumerate()
-        .map(|(i, b)| u32::from(b - b'0') * if i % 2 == 0 { 3 } else { 1 })
-        .sum();
-    format!("{body}{}", (10 - sum % 10) % 10)
 }

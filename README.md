@@ -63,8 +63,9 @@ shelfcast --config shelfcast.toml         # run
 | Setting | Default | |
 | --- | --- | --- |
 | `bind` | `127.0.0.1:8080` | This computer only. `0.0.0.0:8080` lets the screens connect. |
-| `data_dir` | `data` | The database and the token. This is the folder to back up. |
+| `data_dir` | `data` | The database and the token. |
 | `[erp]` | none | See [docs/connector.md](docs/connector.md). |
+| `[backup]` | none | `folder`, and `keep` (14 if missing): one copy of the database a day. |
 
 | Environment variable | |
 | --- | --- |
@@ -79,6 +80,22 @@ them. If the network goes down, the screen keeps the last prices and says how ol
 **Network.** The service speaks plain HTTP, which suits a network inside the shop. Between shops, or
 over the internet, put it behind a proxy with HTTPS, such as Caddy or IIS.
 
+**Backups.** The history of the prices is what proves a discount, and nobody can make it again. Add
+this, with a folder on another disk or one that is copied elsewhere:
+
+```toml
+[backup]
+folder = "D:/Backup/Shelfcast"
+```
+
+`shelfcast --config shelfcast.toml backup FILE` makes a copy at once. Both work while the service
+runs. Copying the files of `data_dir` by hand does not: the last changes, or all of them, are in a
+second file, and the copy can turn out empty.
+
+To restore, stop the service, delete `shelfcast.db`, `shelfcast.db-wal` and `shelfcast.db-shm` from
+`data_dir`, all three, and put the copy there with the name `shelfcast.db`. The copy has no passwords
+and no token, but it does have the links of the screens.
+
 **Start with the computer.** On Linux, `/etc/systemd/system/shelfcast.service`:
 
 ```ini
@@ -91,7 +108,7 @@ Wants=network-online.target
 ExecStart=/opt/shelfcast/shelfcast --config /etc/shelfcast/shelfcast.toml
 # Lines such as ERP_SECRET=..., readable by root only.
 EnvironmentFile=-/etc/shelfcast/secrets
-# With data_dir = "/var/lib/shelfcast".
+# With data_dir = "/var/lib/shelfcast". A folder for backups goes in ReadWritePaths=.
 StateDirectory=shelfcast
 DynamicUser=yes
 Restart=on-failure
