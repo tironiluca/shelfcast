@@ -1,0 +1,30 @@
+# SAP Business One, through the Service Layer.
+#
+# The user needs read access to Items only. Its password goes in SAP_PASSWORD.
+# PriceList=1 is the number of the price list for the public; 2 is an example for promotions:
+# remove the line `sale_price` if you do not have one.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 600
+mode = "full"
+
+[erp.source]
+kind = "http"
+url = "https://sap.example.local:50000/b1s/v1/Items?$select=ItemCode,ItemName,BarCode,ItemPrices&$filter=SalesItem eq 'tYES' and Frozen eq 'tNO' and BarCode ne null"
+headers = { Prefer = "odata.maxpagesize=500" }
+auth = { kind = "sap-b1", company = "SBODEMOIT", user = "shelfcast", secret_env = "SAP_PASSWORD" }
+items = "value"
+paging = { kind = "next-link", path = "odata.nextLink" }  # "@odata.nextLink" with /b1s/v2/
+# ca_file = "sap-ca.pem"  # the authority of the server, when it is an internal one
+
+[erp.mapping]
+prices_include_vat = false  # true if the price list has gross prices
+default_vat_rate = 22.0
+
+[erp.mapping.fields]
+ean = "BarCode"
+model = "ItemName"
+list_price = "ItemPrices[PriceList=1].Price"
+sale_price = "ItemPrices[PriceList=2].Price"

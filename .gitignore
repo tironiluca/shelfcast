@@ -1,0 +1,7 @@
+/server/target/
+/data/
+/server/data/
+/shelfcast.toml
+*.db
+*.db-shm
+*.db-wal

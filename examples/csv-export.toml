@@ -1,0 +1,21 @@
+# Any program that can export a file on a schedule.
+#
+# These column names are found without configuration, in English and in Italian: EAN / BARCODE /
+# Codice a barre, Marca, Modello, Categoria, Descrizione, Prezzo, Prezzo offerta, IVA, Negozio.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 60
+mode = "full"
+
+[erp.source]
+kind = "csv-file"
+path = "C:/Export/articoli.csv"
+
+[erp.mapping]
+decimal = "comma"
+
+# What else to show on the tag: label = "column"
+[erp.mapping.attributes]
+"Capacità" = "CAPACITA"

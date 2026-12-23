@@ -1,0 +1,30 @@
+# Fatture in Cloud (TeamSystem), API v2.
+#
+# Make a token under Impostazioni > Applicazioni collegate, with the scope products:r, and put it
+# in the environment variable FIC_TOKEN. Replace COMPANY_ID with the id of the company.
+#
+# The API has no field for the barcode: here it is read from the product code. It has no
+# promotional price either, so sales are entered in Shelfcast, and a sync does not touch them.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 900
+mode = "full"
+
+[erp.source]
+kind = "http"
+url = "https://api-v2.fattureincloud.it/c/COMPANY_ID/products?fieldset=detailed"
+auth = { kind = "bearer", secret_env = "FIC_TOKEN" }
+items = "data"
+paging = { kind = "page", param = "page", size_param = "per_page", size = 50, last_page = "last_page" }
+
+[erp.mapping]
+prices_include_vat = true
+
+[erp.mapping.fields]
+ean = "code"
+model = "name"
+description = "description"
+category = "category"
+list_price = "gross_price"

@@ -1,0 +1,34 @@
+# SAP S/4HANA and SAP ECC with Gateway, through OData.
+#
+# The standard services keep the product (API_PRODUCT_SRV) and its price (condition records)
+# apart, and only SAP knows which condition wins. So ask for ONE view that joins them: a CDS view,
+# for example on A_Product with the condition type of the retail price, exposed as OData. The name
+# of the service and of the last four fields below are examples of such a view.
+#
+# If you prefer SAP to send the changes (Integration Suite, a job), leave [erp.source] out and
+# POST to /api/ingest: see docs/erp.md.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 900
+mode = "full"
+
+[erp.source]
+kind = "http"
+url = "https://sap.example.local/sap/opu/odata/sap/ZSHELFCAST_SRV/ShelfPrices?$format=json"
+auth = { kind = "basic", user = "SHELFCAST", secret_env = "SAP_PASSWORD" }
+items = "d.results"
+paging = { kind = "offset", param = "$skip", size_param = "$top", size = 1000 }
+
+[erp.mapping]
+prices_include_vat = true
+
+[erp.mapping.fields]
+ean = "ProductStandardID"
+brand = "Brand"
+category = "ProductGroup"
+model = "ProductName"
+store = "Plant"
+list_price = "RetailPrice"
+sale_price = "PromotionPrice"

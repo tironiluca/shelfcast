@@ -1,0 +1,31 @@
+# JD Edwards EnterpriseOne, through an orchestration on the AIS Server.
+#
+# In Orchestrator Studio make an orchestration with one data request that joins the item master
+# (F4101), the branch (F4102) and the base price (F4106), and returns the array "items" with the
+# names used below. The names are yours to choose.
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 900
+mode = "full"
+
+[erp.source]
+kind = "http"
+url = "https://jde.example.local/jderest/v3/orchestrator/ShelfPrices"
+method = "POST"
+body = { Branch = "30" }
+auth = { kind = "basic", user = "SHELFCAST", secret_env = "JDE_PASSWORD" }
+items = "items"
+
+[erp.mapping]
+prices_include_vat = false
+default_vat_rate = 22.0
+
+[erp.mapping.fields]
+ean = "Barcode"
+model = "Description"
+category = "Category"
+store = "Branch"
+list_price = "UnitPrice"
+sale_price = "PromotionPrice"

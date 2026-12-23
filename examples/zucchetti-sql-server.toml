@@ -1,0 +1,39 @@
+# Zucchetti on premises (Ad Hoc and others), or any ERP on SQL Server.
+#
+# The names of the tables depend on the product, its version and often on the company, so the query
+# reads a view that you, or the Zucchetti partner, write once. Giving Shelfcast its own user, with
+# SELECT on that view and nothing else, keeps it away from the rest of the database:
+#
+#   CREATE VIEW dbo.shelfcast_prices AS SELECT ... ;
+#   CREATE LOGIN shelfcast WITH PASSWORD = '...';
+#   CREATE USER shelfcast FOR LOGIN shelfcast;
+#   GRANT SELECT ON dbo.shelfcast_prices TO shelfcast;
+#
+# With Zucchetti in the cloud, use its CSV export (csv-export.toml) or its web services (kind
+# "http").
+
+bind = "0.0.0.0:8080"
+
+[erp]
+every_seconds = 300
+mode = "full"
+
+[erp.source]
+kind = "sql-server"
+host = "erp-server"
+database = "AHR"
+user = "shelfcast"
+secret_env = "ERP_PASSWORD"
+# SQL Server signs its own certificate unless it is given one. The connection is encrypted all the
+# same, but nobody checks that it is the right server: use ca_file when you can.
+trust_server_certificate = true
+query = """
+SELECT ean, category, brand, model, description, vat_rate,
+       list_price,
+       CASE WHEN CAST(GETDATE() AS date) BETWEEN promo_from AND promo_to
+            THEN promo_price END AS sale_price
+  FROM dbo.shelfcast_prices
+"""
+
+[erp.mapping]
+prices_include_vat = false
