@@ -19,9 +19,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - { name: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,9 +40,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # Started first: it is ready by the time the tests are compiled.
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' server/Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME and server/Cargo.toml says $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PACKAGE=shelfcast-$version-${{ matrix.name }}" >> "$GITHUB_ENV"
+
+      # Started first: it is ready by the time the tests are compiled. There is none for ARM.
       - name: Start SQL Server
-        if: runner.os == 'Linux'
+        if: matrix.name == 'linux-x64'
         run: |
           password="Aa1!$(openssl rand -hex 16)"
           echo "::add-mask::$password"
@@ -45,52 +63,108 @@ jobs:
 
       - name: Build and test the UI
         working-directory: web
-        shell: bash
         run: |
           npm ci
-          npx prettier --check "src/**/*.{ts,html,scss}"
+          npx prettier --check "src/**/*.{ts,html,scss}" ../scripts/notices.mjs
           npx ng test --watch=false
           npx ng build
 
       - name: Check the server
         working-directory: server
-        shell: bash
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
 
       - name: Test the server
         working-directory: server
-        shell: bash
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
+          if [ -n "${SHELFCAST_TEST_MSSQL_PASSWORD:-}" ]; then
             timeout 120 bash -c 'until docker logs mssql 2>&1 | grep -q "Recovery is complete"; do sleep 1; done'
             cargo test --locked -- --include-ignored
           else
             cargo test --locked
           fi
 
+      # With musl the program has everything inside, and runs on a Linux of any age.
+      - name: Get what a static program needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+
       - name: Build the program
         working-directory: server
-        run: cargo build --locked --release
-
-      - name: Run the program away from its sources
-        shell: bash
         run: |
-          program="$PWD/server/target/release/shelfcast"
-          cd "$RUNNER_TEMP"
-          "$program" demo
-          "$program" & pid=$!
+          rustup target add ${{ matrix.target }}
+          node ../scripts/notices.mjs ${{ matrix.target }}
+          cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Make the package
+        run: |
+          mkdir -p "dist/$PACKAGE/docs"
+          program=server/target/${{ matrix.target }}/release/shelfcast
+          [ "$RUNNER_OS" = Windows ] && program=$program.exe
+          cp "$program" LICENSE CHANGELOG.md web/dist/shelfcast/browser/third-party-licenses.txt "dist/$PACKAGE"
+          cp -r examples "dist/$PACKAGE"
+          cp docs/connector.md "dist/$PACKAGE/docs"
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -bso0 "$PACKAGE.zip" "$PACKAGE"
+          else
+            tar czf "$PACKAGE.tar.gz" "$PACKAGE"
+          fi
+
+      - name: Try the package as someone who downloads it
+        run: |
+          package="$PWD/dist/$PACKAGE"
+          mkdir "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP/try"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 "$package.zip"; else tar xzf "$package.tar.gz"; fi
+          cd "$PACKAGE"
+          test "$(./shelfcast --version | tr -d '\r')" = "shelfcast $VERSION"
+          case "$RUNNER_OS" in
+            Linux) if ldd shelfcast 2>&1 | grep '=>'; then echo "::error::not a static program"; exit 1; fi ;;
+            Windows) if grep -qai vcruntime140 shelfcast.exe; then echo "::error::needs the Visual C++ runtime"; exit 1; fi ;;
+          esac
+          ./shelfcast demo
+          ./shelfcast & pid=$!
           curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/health
           curl -fsS http://127.0.0.1:8080/ | grep '<app-root'
+          curl -fsS http://127.0.0.1:8080/third-party-licenses.txt | grep -c 'Permission is hereby granted'
+          ./shelfcast backup copy.db
+          test -s copy.db
           kill $pid
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: shelfcast-${{ runner.os }}-${{ runner.arch }}
-          path: |
-            server/target/release/shelfcast
-            server/target/release/shelfcast.exe
-            examples/
+          name: ${{ matrix.name }}
+          path: dist/shelfcast-*.*
           if-no-files-found: error
           retention-days: 14
+
+  # A draft, so that a person reads it before it is public.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          gh run download "$GITHUB_RUN_ID" --dir downloaded
+          mkdir files
+          find downloaded -type f -exec mv {} files/ \;
+          test "$(ls files | wc -l)" = 4
+          (cd files && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          version=${GITHUB_REF_NAME#v}
+          awk -v title="## $version" '$0 == title { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Shelfcast $version" --notes-file notes.md files/*

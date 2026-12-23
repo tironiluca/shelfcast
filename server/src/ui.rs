@@ -25,7 +25,7 @@ pub async fn serve(uri: Uri) -> Response {
     };
     // Angular puts a hash of the content in the names of the others.
     let cache = match name {
-        "index.html" | "favicon.svg" => "no-cache",
+        "index.html" | "favicon.svg" | "third-party-licenses.txt" => "no-cache",
         _ => "public, max-age=31536000, immutable",
     };
     let headers = [

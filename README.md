@@ -28,32 +28,25 @@ of the same data, so they cannot disagree.
 
 ## Try it
 
-You need [Rust](https://rustup.rs) (stable; built with 1.97) and Node.js 22.
+Download the program for your computer from the
+[releases](https://github.com/tironiluca/shelfcast/releases), open the archive, and in its folder run:
 
 ```sh
-cd web
-npm ci
-npx ng build
-
-cd ../server
-cargo run -- demo     # an invented shop, in server/data
-cargo run             # http://127.0.0.1:8080
+./shelfcast demo      # an invented shop, in the folder "data"
+./shelfcast           # http://127.0.0.1:8080
 ```
 
-The token to sign in is in `server/data/admin-token`. Open a screen from **Displays**, then change a
-price in **Products**, or run `cargo run -- import some-file.csv`.
+The token to sign in is in `data/admin-token`. Open a screen from **Displays**, then change a price in
+**Products** and watch it.
 
-To work on the UI, keep the service running and use `npx ng serve` in `web`: it reloads by itself and
-passes `/api` on to the service.
+The programs are not signed yet, so the system may stop them the first time. On Windows choose "More
+info" and "Run anyway"; on macOS run `xattr -d com.apple.quarantine shelfcast`. `SHA256SUMS`, in the
+same release, tells whether a download is intact.
 
 ## Use it in a shop
 
-Build the program with `cargo build --release` after `ng build`. The result,
-`server/target/release/shelfcast` (`.exe` on Windows), needs nothing else. CI builds it too: take it
-from the artifacts of a run.
-
-Then write a configuration, starting from the file in [examples](examples) for the way your ERP gives
-its data:
+The program is one file and needs nothing else. Write a configuration for it, starting from the file in
+[examples](examples) for the way your ERP gives its data:
 
 ```sh
 shelfcast --config shelfcast.toml check   # what the ERP sends and where it goes; saves nothing
@@ -108,7 +101,8 @@ Wants=network-online.target
 ExecStart=/opt/shelfcast/shelfcast --config /etc/shelfcast/shelfcast.toml
 # Lines such as ERP_SECRET=..., readable by root only.
 EnvironmentFile=-/etc/shelfcast/secrets
-# With data_dir = "/var/lib/shelfcast". A folder for backups goes in ReadWritePaths=.
+# With data_dir = "/var/lib/shelfcast" and backups in a folder inside it, to be copied elsewhere:
+# the service can write nowhere else.
 StateDirectory=shelfcast
 DynamicUser=yes
 Restart=on-failure
@@ -119,6 +113,29 @@ WantedBy=multi-user.target
 
 On Windows, make a task in Task Scheduler that starts at boot, whether or not a user is logged on,
 with the folder of the program in "Start in". It is not a native Windows service yet.
+
+## Build it
+
+You need [Rust](https://rustup.rs) (stable; built with 1.97) and Node.js 22.
+
+```sh
+cd web
+npm ci
+npx ng build
+
+cd ../server
+cargo run -- demo
+cargo run
+```
+
+To work on the UI, keep the service running and use `npx ng serve` in `web`: it reloads by itself and
+passes `/api` on to the service.
+
+`cargo build --release`, after `ng build`, makes the program as it is distributed, except on Linux,
+where the releases are built for musl so that they run on systems of any age.
+
+A tag such as `v0.1.0`, the same as the version in `server/Cargo.toml`, makes CI prepare a release as
+a draft, with the notes from [CHANGELOG.md](CHANGELOG.md).
 
 ## How it is made
 
@@ -136,4 +153,5 @@ through the code and is written for someone who knows C# and SQL and is new to R
 ## Licence
 
 [MIT](LICENSE). The font inside it, [Archivo](https://github.com/Omnibus-Type/Archivo), is under the
-SIL Open Font License 1.1.
+SIL Open Font License 1.1. The licences of the libraries are in `third-party-licenses.txt` in each
+release, and at that address in the service.
