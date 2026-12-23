@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS minutes cost the most, so it runs only for a tag or when started by hand.
+        os: >-
+          ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
+              && '["ubuntu-latest", "windows-latest", "macos-latest"]'
+              || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Started first: it is ready by the time the tests are compiled.
+      - name: Start SQL Server
+        if: runner.os == 'Linux'
+        run: |
+          password="Aa1!$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "SHELFCAST_TEST_MSSQL_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name mssql -p 127.0.0.1:1433:1433 \
+            -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" \
+            mcr.microsoft.com/mssql/server:2022-latest
+
+      - name: Build and test the UI
+        working-directory: web
+        shell: bash
+        run: |
+          npm ci
+          npx prettier --check "src/**/*.{ts,html,scss}"
+          npx ng test --watch=false
+          npx ng build
+
+      - name: Check the server
+        working-directory: server
+        shell: bash
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test the server
+        working-directory: server
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            timeout 120 bash -c 'until docker logs mssql 2>&1 | grep -q "Recovery is complete"; do sleep 1; done'
+            cargo test --locked -- --include-ignored
+          else
+            cargo test --locked
+          fi
+
+      - name: Build the program
+        working-directory: server
+        run: cargo build --locked --release
+
+      - name: Run the program away from its sources
+        shell: bash
+        run: |
+          program="$PWD/server/target/release/shelfcast"
+          cd "$RUNNER_TEMP"
+          "$program" demo
+          "$program" & pid=$!
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8080/api/health
+          curl -fsS http://127.0.0.1:8080/ | grep '<app-root'
+          kill $pid
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shelfcast-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            server/target/release/shelfcast
+            server/target/release/shelfcast.exe
+            examples/
+          if-no-files-found: error
+          retention-days: 14

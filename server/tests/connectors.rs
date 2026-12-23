@@ -89,7 +89,7 @@ async fn fatture_in_cloud_page_by_page() {
     }
     let erp = Router::new().route("/c/COMPANY_ID/products", get(products));
     let config = example_against("fatture-in-cloud", erp).await.erp.unwrap();
-    let rows = config.source.fetch().await.unwrap();
+    let rows = config.source.unwrap().fetch().await.unwrap();
 
     let db = database().await;
     let options = Options::new(config.mode);
@@ -128,7 +128,7 @@ async fn sap_business_one_with_session_and_next_link() {
     }
     let erp = Router::new().route("/b1s/v1/Login", post(login)).route("/b1s/v1/Items", get(items));
     let config = example_against("sap-business-one", erp).await.erp.unwrap();
-    let rows = config.source.fetch().await.unwrap();
+    let rows = config.source.unwrap().fetch().await.unwrap();
 
     let first = config.mapping.map(&rows[0]).unwrap();
     assert_eq!((first.list_cents, first.sale_cents), (Some(9_990), Some(Some(9_000))));
@@ -159,7 +159,7 @@ async fn sap_s4hana_with_skip_and_top() {
         .route("/sap/opu/odata/sap/ZSHELFCAST_SRV/ShelfPrices", get(prices))
         .with_state(calls.clone());
     let config = example_against("sap-s4hana", erp).await.erp.unwrap();
-    let rows = config.source.fetch().await.unwrap();
+    let rows = config.source.unwrap().fetch().await.unwrap();
 
     assert_eq!(rows.len(), 1003);
     assert_eq!(*calls.lock().unwrap(), ["0", "1000"]);
@@ -181,7 +181,7 @@ async fn jd_edwards_orchestration() {
     }
     let erp = Router::new().route("/jderest/v3/orchestrator/ShelfPrices", post(run));
     let config = example_against("jd-edwards", erp).await.erp.unwrap();
-    let rows = config.source.fetch().await.unwrap();
+    let rows = config.source.unwrap().fetch().await.unwrap();
     let item = config.mapping.map(&rows[0]).unwrap();
     assert_eq!(item.list_cents, Some(40_000));
     assert_eq!(item.store.as_deref(), Some("30"), "JDE pads the branch with spaces");
@@ -197,7 +197,7 @@ async fn an_error_on_any_page_fails_the_whole_fetch() {
     }
     let erp = Router::new().route("/c/COMPANY_ID/products", get(products));
     let config = example_against("fatture-in-cloud", erp).await.erp.unwrap();
-    let error = config.source.fetch().await.unwrap_err();
+    let error = config.source.unwrap().fetch().await.unwrap_err();
     assert!(error.to_string().contains("500"), "{error}");
 }
 
@@ -210,7 +210,7 @@ async fn credentials_do_not_follow_a_link_to_another_server() {
         .route("/b1s/v1/Login", post(|| async { Json(json!({})) }))
         .route("/b1s/v1/Items", get(items));
     let config = example_against("sap-business-one", erp).await.erp.unwrap();
-    let error = config.source.fetch().await.unwrap_err();
+    let error = config.source.unwrap().fetch().await.unwrap_err();
     assert!(error.to_string().contains("another server"), "{error}");
 }
 
@@ -252,7 +252,7 @@ async fn sql_server_with_the_zucchetti_example() {
         .into(),
     );
     let setup: Config = setup.try_into().unwrap();
-    let types = &setup.erp.unwrap().source.fetch().await.unwrap()[0];
+    let types = &setup.erp.unwrap().source.unwrap().fetch().await.unwrap()[0];
     assert_eq!((&types["f"], &types["b"], &types["n"]), (&json!(1.5), &json!(true), &json!(7)));
     for date in ["d", "dt", "dt2", "t", "dto", "id"] {
         assert!(types[date].is_string(), "{date}: {types}");
@@ -261,7 +261,7 @@ async fn sql_server_with_the_zucchetti_example() {
 
     let config: Config = config.try_into().unwrap();
     let erp = config.erp.unwrap();
-    let rows = erp.source.fetch().await.unwrap();
+    let rows = erp.source.unwrap().fetch().await.unwrap();
     let find = |ean: &str| {
         rows.iter().map(|r| erp.mapping.map(r).unwrap()).find(|item| item.ean == ean).unwrap()
     };

@@ -20,7 +20,8 @@ pub struct ErpConfig {
     pub every_seconds: u64,
     #[serde(default)]
     pub mode: Mode,
-    pub source: Source,
+    /// Missing when the ERP pushes: the mapping still tells what its fields mean.
+    pub source: Option<Source>,
     #[serde(default)]
     pub mapping: Mapping,
 }

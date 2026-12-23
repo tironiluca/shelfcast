@@ -29,7 +29,7 @@ use crate::{
     app::Shared,
     config::random_id,
     ean,
-    erp::parse_csv,
+    erp::{Source, parse_csv},
     ingest::{self, Incoming, Mode, Options, Report, timestamp},
     mapping::Mapping,
     money::Decimal,
@@ -722,10 +722,9 @@ async fn push(State(app): State<Shared>, Json(input): Json<PushInput>) -> Result
 }
 
 async fn erp_status(State(app): State<Shared>) -> Json<Value> {
-    Json(match &app.erp {
-        None => json!({ "kind": null }),
-        Some(erp) => json!({ "kind": erp.source.kind(), "every_seconds": erp.every_seconds }),
-    })
+    let erp = app.erp.as_ref();
+    let kind = erp.and_then(|erp| erp.source.as_ref()).map(Source::kind);
+    Json(json!({ "kind": kind, "every_seconds": erp.map(|erp| erp.every_seconds) }))
 }
 
 async fn erp_sync(State(app): State<Shared>) -> Result<Json<Report>> {

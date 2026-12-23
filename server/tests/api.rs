@@ -14,7 +14,7 @@ use common::{EAN, OTHER, TestDb, database};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use shelfcast::{api, app::App};
+use shelfcast::{api, app::App, config::Config};
 use tower::ServiceExt;
 
 struct Api {
@@ -23,8 +23,13 @@ struct Api {
 }
 
 async fn start() -> Api {
+    start_with("").await
+}
+
+async fn start_with(config: &str) -> Api {
+    let config: Config = toml::from_str(config).unwrap();
     let db = database().await;
-    let app = App::new(db.pool.clone(), None, "admin".into(), Some("erp".into()));
+    let app = App::new(db.pool.clone(), config.erp, "admin".into(), Some("erp".into()));
     Api { router: api::router(app), db }
 }
 
@@ -124,6 +129,27 @@ async fn a_price_pushed_by_the_erp_reaches_the_screen() {
 
     let again = api.send("", Method::GET, &url, Body::empty()).await;
     assert_eq!(again.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_erp_that_only_pushes_can_use_its_own_names_and_net_prices() {
+    let api = start_with(
+        "[erp.mapping]
+         prices_include_vat = false
+         default_vat_rate = 22.0
+         fields = { ean = 'ProductStandardID', list_price = 'NetPrice' }",
+    )
+    .await;
+    let push = json!({ "items": [{ "ProductStandardID": EAN, "NetPrice": 100 }] });
+    let (status, report) = api.call(Method::POST, "/api/ingest", push).await;
+    assert_eq!((status, &report["price_changes"]), (StatusCode::OK, &json!(1)), "{report}");
+    assert_eq!(api.db.item(EAN).await.price_cents, 12_200);
+
+    // There is nothing to read, and asking for it says so.
+    let (_, erp) = api.call(Method::GET, "/api/erp", Value::Null).await;
+    assert_eq!(erp["kind"], Value::Null);
+    let (status, _) = api.call(Method::POST, "/api/erp/sync", Value::Null).await;
+    assert_ne!(status, StatusCode::OK);
 }
 
 #[tokio::test]

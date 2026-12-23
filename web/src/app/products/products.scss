@@ -5,6 +5,14 @@
   margin-bottom: 1rem;
 }
 
+tbody tr {
+  position: relative;
+
+  &:hover {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+}
+
 .name {
   padding: 0;
   border: 0;
@@ -16,6 +24,12 @@
   span {
     font-weight: 450;
   }
+  // The whole row opens the product.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
   &:hover {
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -24,6 +38,12 @@
 
 td .flag {
   margin: 0 0.5rem;
+
+  // Above the row, so that its explanation shows.
+  &[title] {
+    position: relative;
+    z-index: 1;
+  }
 }
 
 strong {

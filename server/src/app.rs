@@ -68,13 +68,14 @@ impl App {
         self.screens.lock().unwrap().get(id).copied().unwrap_or(0)
     }
 
-    /// Fetches from the ERP and applies. `None` when no ERP is configured.
+    /// Fetches from the ERP and applies. `None` when there is no ERP to read.
     pub async fn sync_erp(&self, force: bool) -> Option<anyhow::Result<Report>> {
         let erp = self.erp.as_ref()?;
+        let source = erp.source.as_ref()?;
         let _one_at_a_time = self.sync.lock().await;
         let started = Utc::now();
         let outcome = async {
-            let rows = erp.source.fetch().await?;
+            let rows = source.fetch().await?;
             // The time of the prices is when they are applied, not when the download began.
             let options = Options { force, ..Options::new(erp.mode) };
             ingest::apply_rows(&self.pool, &erp.mapping, &rows, options).await
@@ -110,10 +111,8 @@ impl App {
     }
 
     pub async fn sync_forever(self: Arc<Self>) {
-        let Some(seconds) = self.erp.as_ref().map(|erp| erp.every_seconds).filter(|s| *s > 0)
-        else {
-            return;
-        };
+        let reads = self.erp.as_ref().filter(|erp| erp.source.is_some() && erp.every_seconds > 0);
+        let Some(seconds) = reads.map(|erp| erp.every_seconds) else { return };
         let mut timer = tokio::time::interval(Duration::from_secs(seconds));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

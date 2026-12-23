@@ -1,1 +1,114 @@
-# shelfcast
+# Shelfcast
+
+Shelf prices from the ERP to printed tags and shop screens.
+
+When a price changes in the ERP, the screens in the shop change with it, and the paper tags that no
+longer match wait in a list to be printed. A tag on paper and a tag on a screen are the same drawing
+of the same data, so they cannot disagree.
+
+![A shop screen with four televisions, two of them on sale](docs/images/screen.png)
+
+- **One program to install.** The service, the database (SQLite) and the UI are a single file for
+  Windows, Linux or macOS. A screen is any device with a browser.
+- **Reads the ERP you have.** SAP, JD Edwards, Zucchetti and Fatture in Cloud are configuration
+  files, not code. See [docs/erp.md](docs/erp.md) for how, and for what has been tested.
+- **Discounts that can be proved.** Every price is kept with its dates. A sale is shown as a
+  discount only against the lowest price of the 30 days before it (art. 17-bis Codice del consumo,
+  Directive 98/6/EC). If there is no such price, or it was not higher, the tag shows a plain price
+  and the office sees why.
+- **Imports that cannot empty a shop.** A failed page fails the whole import, a full import that
+  would remove more than half of the products is refused, and a price like `1.299`, which could be
+  either thousands or decimals, is rejected instead of guessed.
+
+| Office | Printing |
+| --- | --- |
+| ![The list of products](docs/images/products.png) | ![Tags on an A4 sheet](docs/images/print.png) |
+
+## Try it
+
+You need [Rust](https://rustup.rs) (stable; built with 1.97) and Node.js 22.
+
+```sh
+cd web
+npm ci
+npx ng build
+
+cd ../server
+cargo run -- demo     # an invented shop, in server/data
+cargo run             # http://127.0.0.1:8080
+```
+
+The token to sign in is in `server/data/admin-token`. Open a screen from **Displays**, then change a
+price in **Products**, or run `cargo run -- import some-file.csv`.
+
+To work on the UI, keep the service running and use `npx ng serve` in `web`: it reloads by itself and
+passes `/api` on to the service.
+
+## Use it in a shop
+
+Build the program with `cargo build --release` after `ng build`. The result,
+`server/target/release/shelfcast` (`.exe` on Windows), needs nothing else. CI builds it too: take it
+from the artifacts of a run.
+
+Then write a configuration, starting from the file for your ERP in [examples](examples):
+
+```sh
+shelfcast --config shelfcast.toml sync    # read the ERP once and print what happened
+shelfcast --config shelfcast.toml         # run
+```
+
+| Setting | Default | |
+| --- | --- | --- |
+| `bind` | `127.0.0.1:8080` | This computer only. `0.0.0.0:8080` lets the screens connect. |
+| `data_dir` | `data` | The database and the token. This is the folder to back up. |
+| `[erp]` | none | See [docs/erp.md](docs/erp.md). |
+
+| Environment variable | |
+| --- | --- |
+| `SHELFCAST_ADMIN_TOKEN` | The token to sign in. Without it, one is made and kept in `data_dir`. |
+| `SHELFCAST_INGEST_TOKEN` | A second token for an ERP that sends its prices. It can do nothing else. |
+| `SHELFCAST_CONFIG` | The same as `--config`. |
+
+**Screens.** Make one under **Displays**, copy its link and open it full screen, for example with
+`chromium --kiosk <link>`. The link is the only key a screen has: it shows prices and cannot change
+them. If the network goes down, the screen keeps the last prices and says how old they are.
+
+**Network.** The service speaks plain HTTP, which suits a network inside the shop. Between shops, or
+over the internet, put it behind a proxy with HTTPS, such as Caddy or IIS.
+
+**Start with the computer.** On Linux, `/etc/systemd/system/shelfcast.service`:
+
+```ini
+[Unit]
+Description=Shelfcast
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/shelfcast/shelfcast --config /etc/shelfcast/shelfcast.toml
+# Lines such as ERP_PASSWORD=..., readable by root only.
+EnvironmentFile=-/etc/shelfcast/secrets
+# With data_dir = "/var/lib/shelfcast".
+StateDirectory=shelfcast
+DynamicUser=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+On Windows, make a task in Task Scheduler that starts at boot, whether or not a user is logged on,
+with the folder of the program in "Start in". It is not a native Windows service yet.
+
+## How it is made
+
+`server` is Rust (axum, sqlx, tokio) and `web` is Angular. [docs/code.md](docs/code.md) shows the way
+through the code and is written for someone who knows C# and SQL and is new to Rust.
+
+## Not there yet
+
+- Electronic shelf labels (e-paper). Each maker has its own gateway; a label would be one more reader
+  of the feed the screens use.
+- Sales that start and end by themselves. Today the ERP, or a person, changes the price on the day.
+- Users with different rights. There is one token for the office.
+- A native Windows service and an installer.

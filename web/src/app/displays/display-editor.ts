@@ -39,9 +39,6 @@ import { errorText, Session } from '../core/session';
               }
             </select>
           </label>
-          <label class="check"
-            ><input type="checkbox" [formField]="form.onSale" /> {{ i18n.t('onlyOnSale') }}</label
-          >
           <label class="field">
             {{ i18n.t('perPage') }}
             <input class="input" type="number" [formField]="form.perPage" />
@@ -50,6 +47,9 @@ import { errorText, Session } from '../core/session';
             {{ i18n.t('rotate') }}
             <input class="input" type="number" [formField]="form.rotate" />
           </label>
+          <label class="check wide"
+            ><input type="checkbox" [formField]="form.onSale" /> {{ i18n.t('onlyOnSale') }}</label
+          >
           <label class="field wide">
             {{ i18n.t('picked') }}
             <textarea class="input" rows="3" [formField]="form.picked"></textarea>
