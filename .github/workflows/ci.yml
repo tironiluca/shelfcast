@@ -19,11 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS minutes cost the most, so it runs only for a tag or when started by hand.
-        os: >-
-          ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_type == 'tag')
-              && '["ubuntu-latest", "windows-latest", "macos-latest"]'
-              || '["ubuntu-latest", "windows-latest"]') }}
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
